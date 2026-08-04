@@ -84,7 +84,6 @@ def parse_pypff_message(msg, mailbox_id: str, folder_path: str, msg_index: int) 
         import email
         try:
             header_msg = email.message_from_string(headers_str)
-            from EmlParser import extract_addresses # Wait, we can inline it
             to_val = header_msg.get("to")
             cc_val = header_msg.get("cc")
             bcc_val = header_msg.get("bcc")
@@ -174,146 +173,151 @@ async def iter_pst_lazy(
         yield [], [], [{"mailbox_id": mailbox_id, "error_type": "open_failed", "error_detail": str(e)}]
         return
 
-    root = pst.get_root_folder()
-    
-    # Traverse folder structure recursively
-    folders_to_insert = []
-    
-    # We define a helper generator to walk the tree recursively
-    def walk_folders(folder, parent_id: Optional[str] = None, current_path: str = "") -> Generator[Tuple[pypff.folder, str, str, Optional[str]], None, None]:
-        name = folder.name or "Root"
-        folder_id = str(uuid.uuid4())
-        path = f"{current_path}/{name}" if current_path else name
+    try:
+        root = pst.get_root_folder()
         
-        yield folder, folder_id, path, parent_id
+        # Traverse folder structure recursively
+        folders_to_insert = []
         
-        for i in range(folder.number_of_sub_folders):
-            try:
-                subfolder = folder.get_sub_folder(i)
-                yield from walk_folders(subfolder, folder_id, path)
-            except Exception:
-                pass
-
-    # First, list all folders
-    all_folders = list(walk_folders(root))
-    
-    # Map paths to folder details for DB insertion
-    db_folders = []
-    for f, fid, path, pid in all_folders:
-        db_folders.append({
-            "id": fid,
-            "mailbox_id": mailbox_id,
-            "name": f.name or "Root",
-            "full_path": path,
-            "parent_id": pid,
-            "total_count": f.number_of_sub_messages,
-            "unread_count": f.number_of_sub_messages # default to all unread
-        })
-    
-    # Yield folders list first
-    yield [], db_folders, []
-
-    # Now iterate through emails folder by folder
-    emails_batch = []
-    errors_batch = []
-    
-    for folder, _, path, _ in all_folders:
-        num_msgs = folder.number_of_sub_messages
-        if num_msgs == 0:
-            continue
+        # We define a helper generator to walk the tree recursively
+        def walk_folders(folder, parent_id: Optional[str] = None, current_path: str = "") -> Generator[Tuple[pypff.folder, str, str, Optional[str]], None, None]:
+            name = folder.name or "Root"
+            folder_id = str(uuid.uuid4())
+            path = f"{current_path}/{name}" if current_path else name
             
-        for i in range(num_msgs):
-            try:
-                msg = folder.get_sub_message(i)
-                parsed = parse_pypff_message(msg, mailbox_id, path, i)
-                emails_batch.append(parsed)
-            except Exception as e:
-                errors_batch.append({
-                    "mailbox_id": mailbox_id,
-                    "folder_path": path,
-                    "message_index": i,
-                    "error_type": "message_parse_failed",
-                    "error_detail": str(e)
-                })
-                
-            if len(emails_batch) >= batch_size:
-                yield emails_batch, [], errors_batch
-                emails_batch = []
-                errors_batch = []
-                
-    if emails_batch or errors_batch:
-        yield emails_batch, [], errors_batch
+            yield folder, folder_id, path, parent_id
+            
+            for i in range(folder.number_of_sub_folders):
+                try:
+                    subfolder = folder.get_sub_folder(i)
+                    yield from walk_folders(subfolder, folder_id, path)
+                except Exception:
+                    pass
 
-    pst.close()
+        # First, list all folders
+        all_folders = list(walk_folders(root))
+        
+        # Map paths to folder details for DB insertion
+        db_folders = []
+        for f, fid, path, pid in all_folders:
+            db_folders.append({
+                "id": fid,
+                "mailbox_id": mailbox_id,
+                "name": f.name or "Root",
+                "full_path": path,
+                "parent_id": pid,
+                "total_count": f.number_of_sub_messages,
+                "unread_count": f.number_of_sub_messages # default to all unread
+            })
+        
+        # Yield folders list first
+        yield [], db_folders, []
+
+        # Now iterate through emails folder by folder
+        emails_batch = []
+        errors_batch = []
+        
+        for folder, _, path, _ in all_folders:
+            num_msgs = folder.number_of_sub_messages
+            if num_msgs == 0:
+                continue
+                
+            for i in range(num_msgs):
+                try:
+                    msg = folder.get_sub_message(i)
+                    parsed = parse_pypff_message(msg, mailbox_id, path, i)
+                    emails_batch.append(parsed)
+                except Exception as e:
+                    errors_batch.append({
+                        "mailbox_id": mailbox_id,
+                        "folder_path": path,
+                        "message_index": i,
+                        "error_type": "message_parse_failed",
+                        "error_detail": str(e)
+                    })
+                    
+                if len(emails_batch) >= batch_size:
+                    yield emails_batch, [], errors_batch
+                    emails_batch = []
+                    errors_batch = []
+                    
+        if emails_batch or errors_batch:
+            yield emails_batch, [], errors_batch
+    finally:
+        pst.close()
 
 def load_pst_message_details(file_path: str, folder_path: str, msg_index: int) -> Dict[str, Any]:
     """Navigates to the exact folder and loads the full plain text and HTML bodies of a message."""
     pst = pypff.file()
-    pst.open(file_path)
-    
-    # Navigate
-    parts = [p for p in folder_path.split("/") if p]
-    current = pst.get_root_folder()
-    
-    for part in parts:
-        found = False
-        for i in range(current.number_of_sub_folders):
-            sub = current.get_sub_folder(i)
-            if sub.name == part:
-                current = sub
-                found = True
-                break
-        if not found:
-            raise ValueError(f"Folder '{part}' not found in path '{folder_path}'")
-            
-    if msg_index >= current.number_of_sub_messages:
-        raise IndexError(f"Message index {msg_index} out of range for folder '{folder_path}'")
+    try:
+        pst.open(file_path)
         
-    msg = current.get_sub_message(msg_index)
-    
-    plain_bytes = msg.plain_text_body
-    html_bytes = msg.html_body
-    rtf_bytes = msg.rtf_body
-    
-    body_text = safe_decode_bytes(plain_bytes) if plain_bytes else ""
-    body_html = safe_decode_bytes(html_bytes) if html_bytes else ""
-    
-    # Fallback RTF
-    if not body_html and rtf_bytes:
-        # A simple RTF message signpost
-        body_html = f"<div style='font-family:sans-serif;padding:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;'><strong>[RTF Content]</strong><p>Este email está no formato Outlook RTF.</p></div>"
-        if not body_text:
-            body_text = "[Outlook RTF Content]"
+        # Navigate
+        parts = [p for p in folder_path.split("/") if p]
+        current = pst.get_root_folder()
+        
+        for part in parts:
+            found = False
+            for i in range(current.number_of_sub_folders):
+                sub = current.get_sub_folder(i)
+                if sub.name == part:
+                    current = sub
+                    found = True
+                    break
+            if not found:
+                raise ValueError(f"Folder '{part}' not found in path '{folder_path}'")
+                
+        if msg_index >= current.number_of_sub_messages:
+            raise IndexError(f"Message index {msg_index} out of range for folder '{folder_path}'")
+            
+        msg = current.get_sub_message(msg_index)
+        
+        plain_bytes = msg.plain_text_body
+        html_bytes = msg.html_body
+        rtf_bytes = msg.rtf_body
+        
+        body_text = safe_decode_bytes(plain_bytes) if plain_bytes else ""
+        body_html = safe_decode_bytes(html_bytes) if html_bytes else ""
+        
+        # Fallback RTF
+        if not body_html and rtf_bytes:
+            # A simple RTF message signpost
+            body_html = f"<div style='font-family:sans-serif;padding:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;'><strong>[RTF Content]</strong><p>Este email está no formato Outlook RTF.</p></div>"
+            if not body_text:
+                body_text = "[Outlook RTF Content]"
 
-    # If HTML is empty, build a simple HTML wrapped body from plaintext
-    if not body_html and body_text:
-        body_html = f"<html><body><pre style='white-space:pre-wrap;font-family:sans-serif;'>{body_text}</pre></body></html>"
+        # If HTML is empty, build a simple HTML wrapped body from plaintext
+        if not body_html and body_text:
+            body_html = f"<html><body><pre style='white-space:pre-wrap;font-family:sans-serif;'>{body_text}</pre></body></html>"
 
-    pst.close()
-    return {
-        "body_text": body_text,
-        "body_html": body_html
-    }
+        return {
+            "body_text": body_text,
+            "body_html": body_html
+        }
+    finally:
+        pst.close()
 
 def read_pst_attachment_bytes(file_path: str, folder_path: str, msg_index: int, att_index: int) -> bytes:
     """Navigates and reads raw bytes of the attachment from the PST."""
     pst = pypff.file()
-    pst.open(file_path)
-    
-    # Navigate
-    parts = [p for p in folder_path.split("/") if p]
-    current = pst.get_root_folder()
-    for part in parts:
-        for i in range(current.number_of_sub_folders):
-            sub = current.get_sub_folder(i)
-            if sub.name == part:
-                current = sub
-                break
-                
-    msg = current.get_sub_message(msg_index)
-    att = msg.get_attachment(att_index)
-    
-    size = att.size if hasattr(att, "size") else att.get_size()
-    data = att.read_buffer(size)
-    pst.close()
-    return data
+    try:
+        pst.open(file_path)
+        
+        # Navigate
+        parts = [p for p in folder_path.split("/") if p]
+        current = pst.get_root_folder()
+        for part in parts:
+            for i in range(current.number_of_sub_folders):
+                sub = current.get_sub_folder(i)
+                if sub.name == part:
+                    current = sub
+                    break
+                    
+        msg = current.get_sub_message(msg_index)
+        att = msg.get_attachment(att_index)
+        
+        size = att.size if hasattr(att, "size") else att.get_size()
+        data = att.read_buffer(size)
+        return data
+    finally:
+        pst.close()

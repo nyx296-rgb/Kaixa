@@ -20,6 +20,8 @@ services:
       - /home/mv/Documentos:/mnt/documentos
     ports:
       - "8000:8000"
+    env_file:
+      - .env
     environment:
       - REDIS_URL=redis://redis:6379
       - SQLITE_DB_PATH=/app/mailexplorer.db

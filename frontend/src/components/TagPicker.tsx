@@ -4,6 +4,7 @@ import { useEmailStore } from '../store/emailStore';
 import TagBadge from './TagBadge';
 import { Plus, Check, PlusCircle, Search } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
+import logger from '../lib/logger';
 
 const COLORS = [
   '#ef4444', // red
@@ -51,7 +52,7 @@ export default function TagPicker({ emailId, emailTags }: TagPickerProps) {
       await assignTagToEmail(emailId, tag.id);
       updateEmailTags(emailId, [...emailTags, tag]);
     } catch (e) {
-      console.error(e);
+      logger.error('Tag assign error:', e);
     } finally {
       setLoading(false);
     }
@@ -63,7 +64,7 @@ export default function TagPicker({ emailId, emailTags }: TagPickerProps) {
       await removeTagFromEmail(emailId, tagId);
       updateEmailTags(emailId, emailTags.filter(t => t.id !== tagId));
     } catch (e) {
-      console.error(e);
+      logger.error('Tag remove error:', e);
     } finally {
       setLoading(false);
     }
@@ -79,7 +80,7 @@ export default function TagPicker({ emailId, emailTags }: TagPickerProps) {
       updateEmailTags(emailId, [...emailTags, newTag]);
       setSearch('');
     } catch (e) {
-      console.error(e);
+      logger.error('Tag create error:', e);
     } finally {
       setLoading(false);
     }

@@ -51,6 +51,7 @@ async def enqueue_parse(file_path: str, mailbox_id: str, file_format: str) -> st
         pass
 
     # Enqueue in ARQ for large files
+    redis_pool = None
     try:
         redis_settings = _parse_redis_url(REDIS_URL)
         redis_pool = await create_pool(redis_settings)
@@ -62,12 +63,17 @@ async def enqueue_parse(file_path: str, mailbox_id: str, file_format: str) -> st
             file_format=file_format,
             _job_id=job_id,  # ARQ deduplication key
         )
-        await redis_pool.close()
     except Exception as e:
         # Fallback if Redis is not available even for large files (though not recommended for 50GB files)
         import asyncio
         from workers.parse_worker import parse_mailbox_job
         asyncio.create_task(parse_mailbox_job({}, file_path, mailbox_id, job_id, file_format))
+    finally:
+        if redis_pool:
+            try:
+                await redis_pool.close()
+            except Exception:
+                pass
 
     return job_id
 

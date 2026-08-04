@@ -5,6 +5,7 @@ import api from '../../lib/api';
 import { useZoom } from '../../hooks/useZoom';
 import ZoomBar from '../ZoomBar';
 import { Loader2 } from 'lucide-react';
+import logger from '../../lib/logger';
 
 interface Props {
   attachment: Attachment;
@@ -46,7 +47,7 @@ const ImageViewer: React.FC<Props> = ({ attachment }) => {
       })
       .catch(e => {
         if (!cancelled) {
-          console.error(e);
+          logger.error('Image load error:', e);
           setLoading(false);
         }
       });

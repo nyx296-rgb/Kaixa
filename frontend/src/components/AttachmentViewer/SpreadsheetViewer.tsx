@@ -1,10 +1,12 @@
 // SpreadsheetViewer.tsx
 import React, { useEffect, useState, useRef } from 'react';
+import DOMPurify from 'dompurify';
 import { Attachment } from '../../hooks/useAttachmentViewer';
 import api, { getAttachmentPreviewUrl, getAttachmentUrl } from '../../lib/api';
 import { Loader2 } from 'lucide-react';
 import { useZoom } from '../../hooks/useZoom';
 import ZoomBar from '../ZoomBar';
+import logger from '../../lib/logger';
 
 interface Props {
   attachment: Attachment;
@@ -55,14 +57,18 @@ const SpreadsheetViewer: React.FC<Props> = ({ attachment }) => {
 
           if (cancelled) return;
           if (convertResponse.data.html) {
-            setXlsxHtml(convertResponse.data.html);
+            setXlsxHtml(DOMPurify.sanitize(convertResponse.data.html, {
+              USE_PROFILES: { html: true },
+              ADD_TAGS: ['table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'span'],
+              ADD_ATTR: ['style', 'class', 'colspan', 'rowspan'],
+            }));
           } else {
             setError('Conversão falhou');
           }
         }
       } catch (err) {
         if (!cancelled) {
-          console.error(err);
+          logger.error('Spreadsheet load error:', err);
           setError('Falha ao carregar planilha');
         }
       } finally {

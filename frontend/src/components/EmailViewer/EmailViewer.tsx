@@ -285,6 +285,10 @@ function processAndSanitizeHtml(html: string, showImages: boolean): ProcessedRes
 
   let hasExternalImages = false;
 
+  // Note: removeAllHooks() is used here because this function is called in isolated contexts
+  // and DOMPurify's hook API doesn't support scoped instances
+  DOMPurify.removeAllHooks();
+
   // 1. Sanitizar com DOMPurify (remove scripts, on*, javascript:, objects, applets, iframes etc)
   // Adicionamos um hook para interceptar URLs de imagens e estilos e bloquear se necessário.
   DOMPurify.addHook('uponSanitizeElement', (node, data) => {
@@ -325,7 +329,7 @@ function processAndSanitizeHtml(html: string, showImages: boolean): ProcessedRes
     ADD_ATTR: ['target', 'data-blocked-src', 'data-blocked-bg'],
   });
 
-  // Limpar os hooks após o uso para não afetar outras instâncias
+  // Cleanup hooks after use to prevent leaking to other components
   DOMPurify.removeAllHooks();
 
   return {
@@ -480,7 +484,7 @@ function EmailBody() {
         {viewMode === 'html' && hasHtml ? (
           <iframe
             ref={iframeRef}
-            sandbox="allow-same-origin allow-scripts"
+            sandbox="allow-same-origin"
             className="flex-1 w-full border-none bg-[#0D1117]"
             title="Email body"
           />

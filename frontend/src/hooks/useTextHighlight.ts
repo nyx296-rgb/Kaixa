@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, RefObject } from 'react';
 import { Highlight, createHighlight, getHighlights, deleteHighlight } from '../lib/api';
+import logger from '../lib/logger';
 
 interface UseTextHighlightOptions {
   emailId: string | null;
@@ -16,7 +17,7 @@ export function useTextHighlight({ emailId, containerRef, text }: UseTextHighlig
     if (emailId) {
       getHighlights(emailId)
         .then(setHighlights)
-        .catch(console.error);
+        .catch((e) => logger.error('Load highlights error:', e));
     } else {
       setHighlights([]);
     }
@@ -77,7 +78,7 @@ export function useTextHighlight({ emailId, containerRef, text }: UseTextHighlig
       setSelectionRange(null);
       setMenuPos(null);
     } catch (e) {
-      console.error('Failed to add highlight', e);
+      logger.error('Add highlight error:', e);
     }
   };
 
@@ -86,7 +87,7 @@ export function useTextHighlight({ emailId, containerRef, text }: UseTextHighlig
       await deleteHighlight(id);
       setHighlights((prev) => prev.filter((h) => h.id !== id));
     } catch (e) {
-      console.error('Failed to remove highlight', e);
+      logger.error('Remove highlight error:', e);
     }
   };
 

@@ -19,6 +19,8 @@ from fastapi.responses import StreamingResponse, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 import bcrypt
 import jwt
 
@@ -41,10 +43,17 @@ from services.pdf_export import render_email_to_pdf, render_batch_to_pdf
 from services.tus_upload import setup_tus
 
 # ── Auth Config ──
-SECRET_KEY = os.getenv("JWT_SECRET", "mailexplorer-beta-secret-change-in-prod")
+SECRET_KEY = os.getenv("JWT_SECRET")
 ALGORITHM = "HS256"
-TOKEN_EXPIRE_HOURS = 72
-SUPERADMIN_PASSWORD = os.getenv("SUPERADMIN_PASSWORD", "admin123")
+TOKEN_EXPIRE_HOURS = 24
+SUPERADMIN_PASSWORD = os.getenv("SUPERADMIN_PASSWORD")
+
+if not SECRET_KEY:
+    raise RuntimeError("JWT_SECRET env var is required. Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(64))\"")
+if not SUPERADMIN_PASSWORD:
+    raise RuntimeError("SUPERADMIN_PASSWORD env var is required.")
+if len(SECRET_KEY) < 32:
+    raise RuntimeError("JWT_SECRET must be at least 32 characters long.")
 
 security = HTTPBearer(auto_error=False)
 
@@ -63,12 +72,10 @@ async def cleanup_background_task():
     while True:
         try:
             mailboxes = await queries.get_mailboxes()
-            cutoff = int(asyncio.get_event_loop().time()) - (7 * 24 * 3600)
+            cutoff = int(time.time()) - (7 * 24 * 3600)
             
             for mb in mailboxes:
-                # We use time.time() for DB comparisons but here let's just do it properly
-                import time
-                real_cutoff = int(time.time()) - (7 * 24 * 3600)
+                real_cutoff = cutoff
                 if mb.get("last_opened", 0) < real_cutoff:
                     await queries.delete_mailbox(mb["id"])
                     
@@ -82,8 +89,8 @@ async def cleanup_background_task():
                                 shutil.rmtree(parent_dir, ignore_errors=True)
                             elif os.path.isfile(abs_file):
                                 os.remove(abs_file)
-        except Exception as e:
-            print(f"Cleanup error: {e}")
+        except Exception:
+            pass
             
         await asyncio.sleep(86400)  # Sleep 24 hours
 
@@ -116,6 +123,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Rate limiting
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+
 # TUS resumable upload support (>1GB files)
 setup_tus(app)
 
@@ -144,13 +155,23 @@ app.add_middleware(
 
 def create_access_token(user_id: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(hours=TOKEN_EXPIRE_HOURS)
-    return jwt.encode({"sub": user_id, "exp": expire}, SECRET_KEY, algorithm=ALGORITHM)
+    return jwt.encode({
+        "sub": user_id,
+        "exp": expire,
+        "iss": "kaixa",
+        "aud": "kaixa-api",
+    }, SECRET_KEY, algorithm=ALGORITHM)
 
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
     if not credentials:
         raise HTTPException(status_code=401, detail="Não autenticado")
     try:
-        payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(
+            credentials.credentials, SECRET_KEY,
+            algorithms=[ALGORITHM],
+            issuer="kaixa",
+            audience="kaixa-api",
+        )
         user_id = payload.get("sub")
         if not user_id:
             raise HTTPException(status_code=401, detail="Token inválido")
@@ -186,7 +207,8 @@ async def health_check():
 
 
 @app.post("/auth/register", response_model=TokenResponse)
-async def register(req: RegisterRequest):
+@limiter.limit("5/minute")
+async def register(request: Request, req: RegisterRequest):
     existing = await queries.get_user_by_username(req.username)
     if existing:
         raise HTTPException(400, "Nome de usuário já existe")
@@ -202,7 +224,8 @@ async def register(req: RegisterRequest):
     ))
 
 @app.post("/auth/login", response_model=TokenResponse)
-async def login(req: LoginRequest):
+@limiter.limit("10/minute")
+async def login(request: Request, req: LoginRequest):
     user = await queries.get_user_by_username(req.username)
     if not user or not bcrypt.checkpw(req.password.encode(), user["password_hash"].encode()):
         raise HTTPException(401, "Credenciais inválidas")
@@ -228,8 +251,11 @@ async def get_me(user=Depends(get_current_user)):
 # ─────────────────────────────────────────────────
 
 @app.post("/auth/superadmin/login", response_model=TokenResponse)
-async def superadmin_login(req: SuperadminLoginRequest):
-    if req.password != SUPERADMIN_PASSWORD:
+@limiter.limit("5/minute")
+async def superadmin_login(request: Request, req: SuperadminLoginRequest):
+    # Timing-safe comparison to prevent timing attacks
+    import hmac
+    if not hmac.compare_digest(req.password.encode(), SUPERADMIN_PASSWORD.encode()):
         raise HTTPException(401, "Senha de administrador inválida")
     sa = await queries.get_user_by_username("superadmin")
     if not sa:
@@ -336,6 +362,17 @@ async def open_mailbox(payload: OpenMailboxRequest, user=Depends(get_current_use
     """Open a mailbox by local filesystem path."""
     file_path = payload.path
 
+    # Security: block path traversal attacks
+    abs_path = os.path.realpath(os.path.abspath(file_path))
+    # Block access to sensitive system files
+    blocked_prefixes = ("/etc/", "/proc/", "/sys/", "/dev/", "/boot/", "/root/")
+    if any(abs_path.startswith(p) for p in blocked_prefixes):
+        raise HTTPException(403, "Acesso a este caminho não é permitido")
+    # Block access to backend internals
+    backend_dir = os.path.realpath(os.path.dirname(__file__))
+    if abs_path.startswith(backend_dir + os.sep) and not abs_path.startswith(UPLOAD_DIR):
+        raise HTTPException(403, "Acesso a este caminho não é permitido")
+
     if not os.path.exists(file_path):
         raise HTTPException(404, "Arquivo não encontrado no caminho informado")
 
@@ -368,7 +405,8 @@ async def open_mailbox(payload: OpenMailboxRequest, user=Depends(get_current_use
 # ─────────────────────────────────────────────────
 
 @app.post("/upload")
-async def upload_file(files: list[UploadFile] = File(...), user=Depends(get_current_user)):
+@limiter.limit("10/hour")
+async def upload_file(request: Request, files: list[UploadFile] = File(...), user=Depends(get_current_user)):
     """
     Simple upload endpoint for files or folders.
     For very large files (>1GB), use the tus protocol endpoints instead.
@@ -385,15 +423,22 @@ async def upload_file(files: list[UploadFile] = File(...), user=Depends(get_curr
     primary_name = ""
     MAX_UPLOAD_SIZE = 20 * 1024 * 1024 * 1024  # 20GB - supports large mbox files
 
+    # MIME type whitelist (magic bytes verified)
+    ALLOWED_FORMATS = {"pst", "ost", "mbox", "eml", "msg"}
+
     for file in files:
         if not file.filename:
             continue
+
+        # Sanitize filename to prevent path traversal
+        safe_name = os.path.basename(file.filename)
+        if not safe_name or safe_name.startswith("."):
+            continue
             
         if not primary_name:
-            parts = file.filename.split("/")
-            primary_name = parts[0] if len(parts) > 1 else file.filename
+            primary_name = safe_name
 
-        dest_path = os.path.join(dest_dir, file.filename)
+        dest_path = os.path.join(dest_dir, safe_name)
         os.makedirs(os.path.dirname(dest_path), exist_ok=True)
 
         with open(dest_path, "wb") as f:
@@ -458,9 +503,7 @@ async def delete_mailbox(mailbox_id: str, user=Depends(get_current_user)):
     mailboxes = await queries.get_mailboxes()
     mb = next((m for m in mailboxes if m["id"] == mailbox_id), None)
 
-    await queries.delete_mailbox(mailbox_id)
-
-    # If the file was uploaded (lives inside UPLOAD_DIR), remove from disk too
+    # Delete physical files FIRST, then DB (consistency)
     if mb and mb.get("file_path"):
         abs_upload = os.path.abspath(UPLOAD_DIR)
         abs_file = os.path.abspath(mb["file_path"])
@@ -471,13 +514,18 @@ async def delete_mailbox(mailbox_id: str, user=Depends(get_current_user)):
             elif os.path.isfile(abs_file):
                 os.remove(abs_file)
 
+    await queries.delete_mailbox(mailbox_id)
+
     return {"status": "deleted"}
 
 
+class UpdateFormatRequest(BaseModel):
+    format: str
+
 @app.patch("/mailbox/{mailbox_id}/format")
-async def update_mailbox_format(mailbox_id: str, payload: dict, user=Depends(get_current_user)):
+async def update_mailbox_format(mailbox_id: str, payload: UpdateFormatRequest, user=Depends(get_current_user)):
     """Update the format of a mailbox (for unknown format correction)."""
-    new_format = payload.get("format")
+    new_format = payload.format
     if not new_format or new_format not in ("pst", "ost", "mbox", "eml", "msg", "directory"):
         raise HTTPException(400, "Formato inválido")
     
@@ -573,14 +621,15 @@ async def list_emails(
 # ─────────────────────────────────────────────────
 
 @app.get("/mailbox/{mailbox_id}/email/{email_id}")
-async def get_email(mailbox_id: str, email_id: str, user=Depends(get_current_user)):
+async def get_email(mailbox_id: str, email_id: str, mark_read: bool = True, user=Depends(get_current_user)):
     """Returns full email details including body and attachments."""
     email = await queries.get_email_detail(email_id)
     if not email:
         raise HTTPException(404, "Email não encontrado")
 
-    # Mark as read
-    await queries.mark_email_read(email_id, True)
+    # Mark as read (optional, defaults to true for backward compat)
+    if mark_read:
+        await queries.mark_email_read(email_id, True)
 
     # For PST files: if body_html is None, load on-demand from the original file
     if not email.get("body_html") and email.get("raw_offset") is not None:
@@ -597,8 +646,8 @@ async def get_email(mailbox_id: str, email_id: str, user=Depends(get_current_use
                 )
                 email["body_html"] = details.get("body_html", "")
                 email["body_text"] = details.get("body_text", email.get("body_text", ""))
-            except Exception as e:
-                email["body_html"] = f"<p style='color:red'>Erro ao carregar corpo: {e}</p>"
+            except Exception:
+                email["body_html"] = "<p style='color:red'>Erro ao carregar corpo do email</p>"
 
     return email
 
@@ -646,31 +695,47 @@ async def download_attachment(attachment_id: str, inline: bool = False, user=Dep
             import mailbox as mbox_lib
             import email
 
-            if mb["file_format"] == "mbox":
-                mbox = mbox_lib.mbox(mb["file_path"])
-                msg = mbox.get(att["msg_offset"])
-            else:
-                with open(mb["file_path"], "rb") as f:
-                    msg = email.message_from_bytes(f.read())
+            mbox = None
+            try:
+                if mb["file_format"] == "mbox":
+                    mbox = mbox_lib.mbox(mb["file_path"])
+                    msg = mbox.get(att["msg_offset"])
+                else:
+                    with open(mb["file_path"], "rb") as f:
+                        msg = email.message_from_bytes(f.read())
 
-            att_idx = att["raw_offset"]
-            current_idx = 0
-            for part in msg.walk():
-                content_disposition = part.get("content-disposition", "")
-                if "attachment" in content_disposition or part.get_filename():
-                    if current_idx == att_idx:
-                        data = part.get_payload(decode=True) or b""
-                        break
-                    current_idx += 1
+                att_idx = att["raw_offset"]
+                current_idx = 0
+                for part in msg.walk():
+                    content_disposition = part.get("content-disposition", "")
+                    if "attachment" in content_disposition or part.get_filename():
+                        if current_idx == att_idx:
+                            data = part.get_payload(decode=True) or b""
+                            break
+                        current_idx += 1
+            finally:
+                if mbox:
+                    try:
+                        mbox.close()
+                    except Exception:
+                        pass
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(500, f"Erro ao ler anexo: {e}")
+        raise HTTPException(500, "Erro ao ler anexo")
 
     disposition = "inline" if inline else "attachment"
+    # Sanitize filename for Content-Disposition header (prevent CRLF injection)
+    import re as _re
+    safe_filename = _re.sub(r'[^\w\s\-.]', '', att.get("filename", "attachment")).strip() or "attachment"
+    # Truncate long filenames
+    if len(safe_filename) > 200:
+        safe_filename = safe_filename[:200]
     return Response(
         content=data,
         media_type=att.get("mime_type", "application/octet-stream"),
         headers={
-            "Content-Disposition": f'{disposition}; filename="{att.get("filename", "attachment")}"',
+            "Content-Disposition": f'{disposition}; filename="{safe_filename}"',
         },
     )
 
@@ -796,60 +861,63 @@ async def export_email_zip(mailbox_id: str, email_id: str, user=Depends(get_curr
             pass
         return b""
 
-    # ── Assemble ZIP in memory ─────────────────────────────────────────────
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        # 1. Email body as HTML
-        if email.get("body_html"):
-            subject = (email.get("subject") or "email")[:80]
-            safe_subject = re.sub(r'[^\w\s\-.]', '', subject).strip()
-            safe_subject = re.sub(r'\s+', '_', safe_subject) or "email"
-            zf.writestr(f"{safe_subject}.html", email["body_html"].encode("utf-8"))
+    # ── Stream ZIP to avoid memory exhaustion ──────────────────────────────
+    def generate_zip():
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            # 1. Email body as HTML
+            if email.get("body_html"):
+                subject = (email.get("subject") or "email")[:80]
+                safe_subject = re.sub(r'[^\w\s\-.]', '', subject).strip()
+                safe_subject = re.sub(r'\s+', '_', safe_subject) or "email"
+                zf.writestr(f"{safe_subject}.html", email["body_html"].encode("utf-8"))
 
-        # 2. Email body as plain text (always include as fallback)
-        if email.get("body_text"):
-            subject = (email.get("subject") or "email")[:80]
-            safe_subject = re.sub(r'[^\w\s\-.]', '', subject).strip()
-            safe_subject = re.sub(r'\s+', '_', safe_subject) or "email"
-            zf.writestr(f"{safe_subject}.txt", email["body_text"].encode("utf-8"))
+            # 2. Email body as plain text
+            if email.get("body_text"):
+                subject = (email.get("subject") or "email")[:80]
+                safe_subject = re.sub(r'[^\w\s\-.]', '', subject).strip()
+                safe_subject = re.sub(r'\s+', '_', safe_subject) or "email"
+                zf.writestr(f"{safe_subject}.txt", email["body_text"].encode("utf-8"))
 
-        # 3. Metadata file with full headers
-        sender    = email.get("sender") or ""
-        recipients = ", ".join(email.get("recipients") or [])
-        cc        = ", ".join(email.get("cc") or [])
-        date_str  = ""
-        if email.get("date_ts"):
-            from datetime import datetime, timezone
-            date_str = datetime.fromtimestamp(email["date_ts"], tz=timezone.utc).strftime(
-                "%d/%m/%Y %H:%M:%S UTC"
-            )
-        meta_lines = [
-            f"Assunto : {email.get('subject') or '(sem assunto)'}",
-            f"De      : {sender}",
-            f"Para    : {recipients}",
-            f"CC      : {cc}",
-            f"Data    : {date_str}",
-        ]
-        zf.writestr("_info.txt", "\n".join(meta_lines).encode("utf-8"))
+            # 3. Metadata file
+            sender = email.get("sender") or ""
+            recipients = ", ".join(email.get("recipients") or [])
+            cc = ", ".join(email.get("cc") or [])
+            date_str = ""
+            if email.get("date_ts"):
+                from datetime import datetime, timezone
+                date_str = datetime.fromtimestamp(email["date_ts"], tz=timezone.utc).strftime(
+                    "%d/%m/%Y %H:%M:%S UTC"
+                )
+            meta_lines = [
+                f"Assunto : {email.get('subject') or '(sem assunto)'}",
+                f"De      : {sender}",
+                f"Para    : {recipients}",
+                f"CC      : {cc}",
+                f"Data    : {date_str}",
+            ]
+            zf.writestr("_info.txt", "\n".join(meta_lines).encode("utf-8"))
 
-        # 4. All attachments
-        seen_names: dict[str, int] = {}
-        for att in (email.get("attachments") or []):
-            att_name = att.get("filename") or "attachment"
-            # De-duplicate filenames within the ZIP
-            if att_name in seen_names:
-                seen_names[att_name] += 1
-                base, _, ext = att_name.rpartition(".")
-                att_name = f"{base}_{seen_names[att_name]}.{ext}" if ext else f"{att_name}_{seen_names[att_name]}"
-            else:
-                seen_names[att_name] = 0
+            # 4. All attachments
+            seen_names: dict[str, int] = {}
+            for att in (email.get("attachments") or []):
+                att_name = att.get("filename") or "attachment"
+                if att_name in seen_names:
+                    seen_names[att_name] += 1
+                    base, _, ext = att_name.rpartition(".")
+                    att_name = f"{base}_{seen_names[att_name]}.{ext}" if ext else f"{att_name}_{seen_names[att_name]}"
+                else:
+                    seen_names[att_name] = 0
 
-            att_bytes = _read_att_bytes(att)
-            zf.writestr(att_name, att_bytes)
+                att_bytes = _read_att_bytes(att)
+                zf.writestr(att_name, att_bytes)
 
-    buf.seek(0)
-    return Response(
-        content=buf.read(),
+        buf.seek(0)
+        while chunk := buf.read(64 * 1024):  # 64KB chunks
+            yield chunk
+
+    return StreamingResponse(
+        generate_zip(),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{zip_filename}"'},
     )

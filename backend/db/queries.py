@@ -11,24 +11,46 @@ import aiosqlite
 from typing import List, Dict, Any, Optional, Tuple
 
 class AsyncLRUCache:
-    def __init__(self, capacity: int):
+    def __init__(self, capacity: int, max_bytes: int = 100 * 1024 * 1024):
         self.capacity = capacity
+        self.max_bytes = max_bytes
         self.cache = collections.OrderedDict()
-        
+        self._current_bytes = 0
+
+    def _estimate_size(self, value) -> int:
+        """Estimate memory size of a cache entry in bytes."""
+        if isinstance(value, dict):
+            total = 0
+            for v in value.values():
+                if isinstance(v, str):
+                    total += len(v.encode('utf-8', errors='replace'))
+                elif isinstance(v, bytes):
+                    total += len(v)
+                else:
+                    total += 64  # estimate for other types
+            return total
+        return 64
+
     def get(self, key):
         if key not in self.cache:
             return None
         self.cache.move_to_end(key)
         return self.cache[key]
-        
+
     def put(self, key, value):
+        entry_size = self._estimate_size(value)
         if key in self.cache:
+            old_size = self._estimate_size(self.cache[key])
+            self._current_bytes -= old_size
             self.cache.move_to_end(key)
         self.cache[key] = value
-        if len(self.cache) > self.capacity:
-            self.cache.popitem(last=False)
+        self._current_bytes += entry_size
+        # Evict by count or by total bytes
+        while len(self.cache) > self.capacity or (self._current_bytes > self.max_bytes and len(self.cache) > 1):
+            _, evicted = self.cache.popitem(last=False)
+            self._current_bytes -= self._estimate_size(evicted)
 
-EMAIL_CACHE = AsyncLRUCache(100)
+EMAIL_CACHE = AsyncLRUCache(100, max_bytes=100 * 1024 * 1024)  # 100MB max
 
 DB_PATH = os.getenv("SQLITE_DB_PATH", "mailexplorer.db")
 

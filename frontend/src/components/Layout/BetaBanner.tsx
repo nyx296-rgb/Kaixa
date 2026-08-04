@@ -6,14 +6,13 @@ interface Props {
 }
 
 export default function BetaBanner({ onReportBug }: Props) {
-  const [dismissed, setDismissed] = useState(true);
-
-  useEffect(() => {
-    const isDismissed = localStorage.getItem('beta_banner_dismissed');
-    if (!isDismissed) {
-      setDismissed(false);
+  // Read localStorage synchronously to avoid flash
+  const [dismissed, setDismissed] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('beta_banner_dismissed') === 'true';
     }
-  }, []);
+    return true;
+  });
 
   const handleDismiss = () => {
     localStorage.setItem('beta_banner_dismissed', 'true');

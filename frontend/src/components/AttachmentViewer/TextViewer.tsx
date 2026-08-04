@@ -6,6 +6,7 @@ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { darcula } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { useZoom } from '../../hooks/useZoom';
 import ZoomBar from '../ZoomBar';
+import logger from '../../lib/logger';
 
 interface Props {
   attachment: Attachment;
@@ -35,8 +36,8 @@ const TextViewer: React.FC<Props> = ({ attachment }) => {
       })
       .catch((e) => {
         if (!cancelled) {
-          console.error(e);
-          setContent('Erro ao carregar conteúdo.');
+          logger.error('Text load error:', e);
+          setContent('Erro ao carregar texto.');
           setLoading(false);
         }
       });

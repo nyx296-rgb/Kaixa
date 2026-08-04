@@ -1,8 +1,10 @@
 // OfficeViewer.tsx
 import React, { useEffect, useState } from 'react';
+import DOMPurify from 'dompurify';
 import { Attachment } from '../../hooks/useAttachmentViewer';
 import api, { getAttachmentUrl } from '../../lib/api';
 import { Loader2 } from 'lucide-react';
+import logger from '../../lib/logger';
 
 interface OfficeViewerProps {
   attachment: Attachment;
@@ -37,13 +39,17 @@ const OfficeViewer: React.FC<OfficeViewerProps> = ({ attachment }) => {
 
         if (cancelled) return;
         if (convertResponse.data.html) {
-          setHtml(convertResponse.data.html);
+          setHtml(DOMPurify.sanitize(convertResponse.data.html, {
+            USE_PROFILES: { html: true },
+            ADD_TAGS: ['img'],
+            ADD_ATTR: ['src', 'alt', 'style', 'class'],
+          }));
         } else {
           setError('Conversão falhou');
         }
       } catch (err) {
         if (!cancelled) {
-          console.error('Office conversion error:', err);
+          logger.error('Office conversion error:', err);
           setError('Falha ao converter documento');
         }
       } finally {

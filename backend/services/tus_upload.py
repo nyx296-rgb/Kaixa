@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Request, Response, HTTPException, Depends
+from dependencies import require_auth
 
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", os.path.join(os.path.dirname(__file__), "uploads"))
 TUS_MAX_SIZE = 50 * 1024 * 1024 * 1024  # 50 GB
@@ -21,6 +22,23 @@ router = APIRouter()
 
 # In-memory store for active uploads: upload_id -> metadata dict
 _active_uploads: dict = {}
+
+# Locks per upload to prevent race conditions on concurrent PATCH requests
+_upload_locks: dict = {}
+_locks_lock = asyncio.Lock()
+
+
+async def _get_upload_lock(upload_id: str) -> asyncio.Lock:
+    """Get or create a lock for a specific upload."""
+    async with _locks_lock:
+        if upload_id not in _upload_locks:
+            _upload_locks[upload_id] = asyncio.Lock()
+        return _upload_locks[upload_id]
+
+
+def _cleanup_lock(upload_id: str):
+    """Remove lock after upload is done."""
+    _upload_locks.pop(upload_id, None)
 
 
 def _upload_dir(upload_id: str) -> str:
@@ -58,7 +76,7 @@ def _current_offset(upload_id: str) -> int:
 
 
 @router.post("")
-async def tus_create(request: Request):
+async def tus_create(request: Request, user=Depends(require_auth)):
     """POST /upload-tus  — Create a new resumable upload."""
     upload_length = request.headers.get("Upload-Length")
     if not upload_length:
@@ -117,7 +135,7 @@ async def tus_create(request: Request):
 
 
 @router.options("/{upload_id}")
-async def tus_options(upload_id: str):
+async def tus_options(upload_id: str, user=Depends(require_auth)):
     """OPTIONS /upload-tus/{id} — CORS preflight + capabilities."""
     resp = Response(status_code=204)
     resp.headers["Tus-Resumable"] = "1.0.0"
@@ -128,7 +146,7 @@ async def tus_options(upload_id: str):
 
 
 @router.head("/{upload_id}")
-async def tus_head(upload_id: str):
+async def tus_head(upload_id: str, user=Depends(require_auth)):
     """HEAD /upload-tus/{id} — Get current offset for resume."""
     meta = _load_meta(upload_id)
     if not meta:
@@ -143,60 +161,63 @@ async def tus_head(upload_id: str):
 
 
 @router.patch("/{upload_id}")
-async def tus_patch(upload_id: str, request: Request):
+async def tus_patch(upload_id: str, request: Request, user=Depends(require_auth)):
     """PATCH /upload-tus/{id} — Append chunk data."""
-    meta = _load_meta(upload_id)
-    if not meta:
-        raise HTTPException(404, "Upload not found")
+    lock = await _get_upload_lock(upload_id)
+    async with lock:
+        meta = _load_meta(upload_id)
+        if not meta:
+            raise HTTPException(404, "Upload not found")
 
-    if meta.get("status") == "completed":
-        raise HTTPException(409, "Upload already completed")
+        if meta.get("status") == "completed":
+            raise HTTPException(409, "Upload already completed")
 
-    content_type = request.headers.get("Content-Type", "")
-    if "application/offset+octet-stream" not in content_type:
-        raise HTTPException(400, "Content-Type must be application/offset+octet-stream")
+        content_type = request.headers.get("Content-Type", "")
+        if "application/offset+octet-stream" not in content_type:
+            raise HTTPException(400, "Content-Type must be application/offset+octet-stream")
 
-    try:
-        expected_offset = int(request.headers.get("Upload-Offset", "-1"))
-    except ValueError:
-        raise HTTPException(400, "Invalid Upload-Offset")
+        try:
+            expected_offset = int(request.headers.get("Upload-Offset", "-1"))
+        except ValueError:
+            raise HTTPException(400, "Invalid Upload-Offset")
 
-    current = _current_offset(upload_id)
-    if expected_offset != current:
-        raise HTTPException(409, f"Offset mismatch: expected {current}, got {expected_offset}")
+        current = _current_offset(upload_id)
+        if expected_offset != current:
+            raise HTTPException(409, f"Offset mismatch: expected {current}, got {expected_offset}")
 
-    # Read the entire body
-    body = await request.body()
-    if not body:
-        raise HTTPException(400, "Empty patch body")
+        # Read the entire body
+        body = await request.body()
+        if not body:
+            raise HTTPException(400, "Empty patch body")
 
-    # Append to data file
-    data_file = _data_path(upload_id)
-    with open(data_file, "ab") as f:
-        f.write(body)
+        # Append to data file
+        data_file = _data_path(upload_id)
+        with open(data_file, "ab") as f:
+            f.write(body)
 
-    new_offset = current + len(body)
-    meta["upload_offset"] = new_offset
-    _save_meta(upload_id, meta)
-
-    resp = Response(status_code=204)
-    resp.headers["Upload-Offset"] = str(new_offset)
-    resp.headers["Tus-Resumable"] = "1.0.0"
-
-    # Check if upload is complete
-    if new_offset >= meta["upload_length"]:
-        meta["status"] = "completed"
-        meta["completed_at"] = datetime.utcnow().isoformat()
+        new_offset = current + len(body)
+        meta["upload_offset"] = new_offset
         _save_meta(upload_id, meta)
 
-        # Trigger background processing
-        asyncio.create_task(_process_completed_upload(upload_id))
+        resp = Response(status_code=204)
+        resp.headers["Upload-Offset"] = str(new_offset)
+        resp.headers["Tus-Resumable"] = "1.0.0"
 
-    return resp
+        # Check if upload is complete
+        if new_offset >= meta["upload_length"]:
+            meta["status"] = "completed"
+            meta["completed_at"] = datetime.utcnow().isoformat()
+            _save_meta(upload_id, meta)
+            _cleanup_lock(upload_id)
+
+            # Trigger background processing
+            asyncio.create_task(_process_completed_upload(upload_id))
+
+        return resp
 
 
 @router.delete("/{upload_id}")
-async def tus_delete(upload_id: str):
+async def tus_delete(upload_id: str, user=Depends(require_auth)):
     """DELETE /upload-tus/{id} — Abort/cancel upload."""
     meta = _load_meta(upload_id)
     if not meta:
@@ -208,6 +229,7 @@ async def tus_delete(upload_id: str):
         shutil.rmtree(upload_path, ignore_errors=True)
 
     _active_uploads.pop(upload_id, None)
+    _cleanup_lock(upload_id)
 
     return Response(status_code=204)
 
@@ -227,8 +249,11 @@ async def _process_completed_upload(upload_id: str):
         if not os.path.exists(data_file):
             return
 
-        # Determine filename from metadata
-        filename = meta.get("metadata", {}).get("filename", f"{upload_id}.mbox")
+        # Determine filename from metadata, sanitize to prevent path traversal
+        raw_filename = meta.get("metadata", {}).get("filename", f"{upload_id}.mbox")
+        filename = os.path.basename(raw_filename)
+        if not filename or filename.startswith("."):
+            filename = f"{upload_id}.mbox"
 
         # Move to permanent location
         perm_dir = os.path.join(UPLOAD_DIR, upload_id)
@@ -270,11 +295,14 @@ async def _process_completed_upload(upload_id: str):
             meta["status"] = "error"
             meta["error"] = str(e)
             _save_meta(upload_id, meta)
-        print(f"TUS processing error: {e}")
+    finally:
+        # Clean up in-memory tracking to prevent memory leak
+        _active_uploads.pop(upload_id, None)
+        _cleanup_lock(upload_id)
 
 
 @router.get("/{upload_id}/status")
-async def tus_status(upload_id: str):
+async def tus_status(upload_id: str, user=Depends(require_auth)):
     """GET /upload-tus/{id}/status — Poll processing status."""
     meta = _load_meta(upload_id)
     if not meta:

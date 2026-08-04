@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Tag as TagIcon, Trash2, Edit2, Check, XCircle } from 'lucide-react';
 import { useEmailStore } from '../../store/emailStore';
 import { updateTag, deleteTag } from '../../lib/api';
+import logger from '../../lib/logger';
 
 const COLORS = [
   '#ef4444', '#f97316', '#facc15', '#22c55e', '#0ea5e9',
@@ -38,7 +39,7 @@ export default function TagManagerModal() {
       await loadEmails();
       setEditingId(null);
     } catch (e) {
-      console.error(e);
+      logger.error('Tag update error:', e);
     } finally {
       setLoading(false);
     }
@@ -52,7 +53,7 @@ export default function TagManagerModal() {
       await loadTags();
       await loadEmails();
     } catch (e) {
-      console.error(e);
+      logger.error('Tag delete error:', e);
     } finally {
       setLoading(false);
     }

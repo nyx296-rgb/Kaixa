@@ -6,6 +6,7 @@ import DOMPurify from 'dompurify';
 import { useZoom } from '../../hooks/useZoom';
 import ZoomBar from '../ZoomBar';
 import { ExternalLink } from 'lucide-react';
+import logger from '../../lib/logger';
 
 interface Props {
   attachment: Attachment;
@@ -33,15 +34,15 @@ const HtmlViewer: React.FC<Props> = ({ attachment }) => {
         const raw = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
         const sanitized = DOMPurify.sanitize(raw, {
           USE_PROFILES: { html: true },
-          ADD_TAGS: ['iframe', 'object', 'embed'],
-          ADD_ATTR: ['target', 'allow', 'allowfullscreen', 'frameborder', 'scrolling'],
+          ADD_TAGS: ['img'],
+          ADD_ATTR: ['src', 'alt', 'style', 'class', 'target'],
         });
         setHtml(sanitized);
         setLoading(false);
       })
       .catch((e) => {
         if (!cancelled) {
-          console.error(e);
+          logger.error('HTML load error:', e);
           setError('Erro ao carregar conteúdo HTML.');
           setLoading(false);
         }

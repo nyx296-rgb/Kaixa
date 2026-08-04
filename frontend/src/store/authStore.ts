@@ -5,6 +5,8 @@ interface AuthUser {
   id: string;
   username: string;
   role: string;
+  created_at: number;
+  expires_at?: number | null;
 }
 
 interface AuthStore {

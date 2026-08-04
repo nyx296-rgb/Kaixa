@@ -6,6 +6,7 @@ import api, { getAttachmentUrl } from '../../lib/api';
 import { Loader2 } from 'lucide-react';
 import { useZoom } from '../../hooks/useZoom';
 import ZoomBar from '../ZoomBar';
+import logger from '../../lib/logger';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
@@ -43,7 +44,7 @@ const PDFViewer: React.FC<Props> = ({ attachment }) => {
         setPdfUrl(objectUrl);
       } catch (err) {
         if (!cancelled) {
-          console.error('Failed to fetch PDF', err);
+          logger.error('PDF fetch error:', err);
           setError('Falha ao carregar o PDF (Não autorizado ou arquivo inválido)');
           setLoading(false);
         }
@@ -108,7 +109,7 @@ const PDFViewer: React.FC<Props> = ({ attachment }) => {
       )}
       {pdfUrl && (
         <div className="bg-white rounded-sm shadow-sm overflow-hidden" style={{ minHeight: '50vh', minWidth: '50vw' }}>
-          <Document file={pdfUrl} onLoadSuccess={onDocumentLoadSuccess} onLoadError={console.error} loading={(
+          <Document file={pdfUrl} onLoadSuccess={onDocumentLoadSuccess} onLoadError={(e) => logger.error('PDF render error:', e)} loading={(
             <div className="flex items-center justify-center h-full text-slate-400 py-10">
               <Loader2 className="animate-spin" size={24} />
             </div>
