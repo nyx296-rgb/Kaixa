@@ -5,6 +5,15 @@ interface Props {
   onReportBug?: () => void;
 }
 
+/**
+ * BetaBanner — Versão Beta notice.
+ * 
+ * Thin sticky banner at the top of the page.
+ * - Height: h-6 py-1.5 — fininho como tava
+ * - Position: sticky top-0 — fixa no topo ao rolar, mas não cobre o hero no load
+ * - Dismissible with X button
+ * - Persistence via localStorage
+ */
 export default function BetaBanner({ onReportBug }: Props) {
   const [dismissed, setDismissed] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -18,26 +27,28 @@ export default function BetaBanner({ onReportBug }: Props) {
     setDismissed(true);
   };
 
+  // If already dismissed, don't render anything
   if (dismissed) return null;
 
   return (
-    <div className="fixed top-0 left-0 right-0 z-[9999] bg-app-amber flex items-center justify-center gap-3 px-4 py-1.5 text-xs font-medium text-app-bg shadow-md">
-      <Warning size={14} weight="fill" className="flex-shrink-0" />
+    <div className="sticky top-0 z-50 bg-amber-500/95 backdrop-blur-sm border-b border-amber-200 h-6 py-1.5 flex items-center justify-center gap-3 px-4 text-xs font-medium text-amber-800 shadow-sm">
+      <Warning size={13} className="flex-shrink-0 mr-2 opacity-90" />
       <span>
-        Versão Beta — Funcionalidades em teste. Encontrou um bug?{' '}
-        <button
+        Versão Beta — Funcionalidades em teste.{' '}
+        <a
+          href="javascript:void(0)"
           onClick={onReportBug}
-          className="font-bold underline underline-offset-2 hover:opacity-80 transition-opacity"
+          className="font-bold underline underline-offset-2 hover:opacity-80 transition-opacity text-amber-800"
         >
           Reporte ao admin
-        </button>
+        </a>
       </span>
       <button
         onClick={handleDismiss}
-        className="flex items-center opacity-80 hover:opacity-100 transition-opacity ml-1"
+        className="flex items-center opacity-80 hover:opacity-100 transition-opacity ml-2"
         title="Fechar aviso"
       >
-        <X size={14} />
+        <X size={12} className="text-amber-600" />
       </button>
     </div>
   );

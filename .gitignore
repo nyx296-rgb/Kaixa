@@ -72,3 +72,12 @@ temp_venv/
 # Environment files
 .env
 .env.local
+frontend/node_modules_old/
+
+# Backup files
+*.bak
+*.bak2
+*.bak_final
+*.fixed
+*.orig
+*.tmp

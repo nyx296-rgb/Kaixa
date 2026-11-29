@@ -40,6 +40,7 @@ from models import (
     RegisterRequest, LoginRequest, TokenResponse, UserSchema,
     NotificationSchema, CreateNotificationRequest,
     SuperadminLoginRequest, CreateBetaUserRequest, UpdateUserRequest,
+    CreateGroupRequest,
 )
 from services.format_detector import detect_format
 from services import job_manager
@@ -148,6 +149,12 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+# Basic health‑check endpoint
+@app.get("/")
+async def health() -> dict:
+    """Root endpoint used for quick connectivity checks."""
+    return {"status": "ok", "message": "Kaixa API is running"}
 
 # Rate limiting
 limiter = Limiter(key_func=get_remote_address)
@@ -351,6 +358,11 @@ async def create_group_endpoint(req: CreateGroupRequest, user=Depends(get_curren
 async def assign_user_group(user_id: str, group_id: str, user=Depends(get_current_superadmin)):
     await queries.assign_user_to_group(user_id, group_id if group_id != "null" else None)
     return {"status": "assigned"}
+
+@app.get("/admin/groups")
+async def list_groups(user=Depends(get_current_superadmin)):
+    groups = await queries.get_groups()
+    return groups
 
 @app.get("/admin/users/{user_id}/group")
 async def get_user_group_endpoint(user_id: str, user=Depends(get_current_superadmin)):

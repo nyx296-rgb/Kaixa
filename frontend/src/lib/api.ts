@@ -529,6 +529,7 @@ export async function superadminLogin(password: string): Promise<LoginResponse> 
 }
 
 export interface BetaUser {
+  group_id: string | null;
   id: string;
   username: string;
   role: string;
@@ -553,6 +554,15 @@ export async function updateUser(userId: string, data: { expires_at?: number | n
 
 export async function deleteUser(userId: string): Promise<void> {
   await api.delete(`/admin/users/${userId}`);
+}
+
+export async function assignUserToGroup(userId: string, groupId: string): Promise<void> {
+  await api.post(`/admin/users/${userId}/group`, { group_id: groupId });
+}
+
+export async function getUserGroup(userId: string): Promise<string | null> {
+  const res = await api.get(`/admin/users/${userId}/group`);
+  return res.data.group_id || null;
 }
 
 // ── Notifications ──
@@ -587,6 +597,17 @@ export async function createNotification(title: string, message: string, type: s
 
 export async function reportBug(description: string, steps?: string): Promise<void> {
   await api.post('/report-bug', { description, steps });
+}
+
+export async function listGroups(): Promise<api.GroupSchema[]> {
+  const res = await api.get('/admin/groups');
+  return res.data;
+}
+
+export interface GroupSchema {
+  id: string
+  name: string
+  description: string | null
 }
 
 export default api;

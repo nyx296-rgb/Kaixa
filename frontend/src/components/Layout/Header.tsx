@@ -2,7 +2,7 @@
 // Shell bar: marca, busca global e ações da sessão.
 
 import React, { useState, useCallback } from 'react';
-import { MagnifyingGlass, Keyboard, List, DownloadSimple, Moon, Sun } from '@phosphor-icons/react';
+import { MagnifyingGlass, Keyboard, List, DownloadSimple, Moon, Sun, Shield } from '@phosphor-icons/react';
 import { useAuthStore } from '../../store/authStore';
 import { useEmailStore } from '../../store/emailStore';
 import NotificationBanner from '../Notifications/NotificationBanner';
@@ -12,7 +12,7 @@ interface HeaderProps {
   onShowShortcuts: () => void;
 }
 
-export default function Header({ onShowShortcuts }: HeaderProps) {
+export default function Header({ onShowAdmin, onShowShortcuts }: HeaderProps) {
   const { user } = useAuthStore();
   const searchQuery = useEmailStore((s) => s.searchQuery);
   const setSearchQuery = useEmailStore((s) => s.setSearchQuery);
@@ -109,6 +109,16 @@ export default function Header({ onShowShortcuts }: HeaderProps) {
             {user?.username}
           </span>
         </div>
+
+        <button
+          onClick={onShowAdmin}
+          className="btn btn-ghost"
+          title="Painel Admin"
+          aria-label="Painel Admin"
+        >
+          <Shield size={14} />
+          <span className="hidden lg:inline">Admin</span>
+        </button>
 
         <button
           onClick={() => useEmailStore.getState().toggleTheme()}
