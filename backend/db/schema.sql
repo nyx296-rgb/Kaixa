@@ -21,7 +21,9 @@ CREATE TABLE IF NOT EXISTS emails (
     has_attach  INTEGER DEFAULT 0,
     raw_offset  INTEGER,  -- Byte offset in raw file or internal index
     raw_size    INTEGER,  -- Raw email size in bytes
-    parse_error TEXT      -- Capture any individual message parse warnings/errors
+    parse_error TEXT,     -- Capture any individual message parse warnings/errors
+    body_offset INTEGER,  -- Byte offset of the raw message in the source file (mbox)
+    body_full   INTEGER DEFAULT 0 -- 1 when body_text/body_html hold the complete body
 );
 
 -- Indexing for fast retrieval
@@ -65,6 +67,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     total_msgs     INTEGER DEFAULT 0,
     indexed_msgs   INTEGER DEFAULT 0,
     current_folder TEXT,          -- pasta sendo processada no momento (PST)
+    next_offset    INTEGER DEFAULT 0, -- checkpoint de retomada (byte offset do mbox)
+    bytes_done     INTEGER DEFAULT 0, -- bytes já varridos do arquivo
     error_msg      TEXT,
     created_at     INTEGER,
     updated_at     INTEGER
@@ -161,7 +165,9 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role          TEXT DEFAULT 'beta',
     created_at    INTEGER,
-    expires_at    INTEGER
+    expires_at    INTEGER,
+    group_id      TEXT,  -- For multi-tenancy preparation (nullable: null = shared/legacy)
+    FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE SET NULL
 );
 
 -- 12. System Notifications
@@ -181,4 +187,26 @@ CREATE TABLE IF NOT EXISTS user_notifications (
     PRIMARY KEY(user_id, notification_id),
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY(notification_id) REFERENCES system_notifications(id) ON DELETE CASCADE
+);
+
+-- 14. Cloud Cache
+CREATE TABLE IF NOT EXISTS cloud_cache (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider        TEXT NOT NULL,     -- 'gdrive', 'onedrive', 'dropbox'
+    user_id         TEXT NOT NULL,     -- user identifier
+    file_path       TEXT NOT NULL,   -- original file path in cloud storage
+    file_size       INTEGER,         -- file size in bytes
+    mime_type       TEXT,            -- MIME type of the file
+    last_accessed   INTEGER NOT NULL,-- unix timestamp of last access
+    access_count    INTEGER DEFAULT 0,-- number of times accessed
+    created_at      INTEGER NOT NULL,-- unix timestamp of creation
+    UNIQUE(provider, user_id, file_path)
+);
+
+-- 15. Groups (for multi-tenancy preparation)
+CREATE TABLE IF NOT EXISTS groups (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    description TEXT,
+    created_at  INTEGER
 );

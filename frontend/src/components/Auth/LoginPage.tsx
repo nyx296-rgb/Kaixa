@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuthStore } from '../../store/authStore';
-import { Mail, User, Lock, ArrowRight, Loader2, Shield } from 'lucide-react';
+import { User, Lock, ArrowRight, Spinner, ShieldCheck, Shield } from '@phosphor-icons/react';
 
 export default function LoginPage() {
   const [isRegister, setIsRegister] = useState(false);
@@ -29,126 +29,46 @@ export default function LoginPage() {
     }
   };
 
-  const inputStyle = (fieldName: string): React.CSSProperties => ({
-    width: '100%',
-    padding: '12px 14px 12px 40px',
-    fontSize: 14,
-    background: focusField === fieldName ? 'var(--bg-secondary)' : 'var(--bg-primary)',
-    border: '1px solid var(--border-primary)',
-    borderBottom: focusField === fieldName
-      ? `2px solid ${isSuperadmin && fieldName === 'password' ? 'var(--accent-amber)' : 'var(--accent-blue)'}`
-      : '1px solid var(--border-primary)',
-    borderRadius: 0,
-    color: 'var(--text-primary)',
-    outline: 'none',
-    transition: 'all var(--transition-fast)',
-  });
-
-  const btnPrimary: React.CSSProperties = {
-    width: '100%',
-    padding: '11px 16px',
-    fontSize: 12,
-    fontWeight: 600,
-    background: isSuperadmin ? 'var(--accent-amber)' : 'var(--accent-blue)',
-    color: '#fff',
-    border: '1px solid transparent',
-    borderRadius: 0,
-    cursor: loading ? 'not-allowed' : 'pointer',
-    opacity: loading ? 0.6 : 1,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    transition: 'opacity var(--transition-fast)',
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-  };
-
-  const btnSecondary: React.CSSProperties = {
-    background: 'transparent',
-    border: '1px solid var(--border-primary)',
-    borderRadius: 0,
-    fontSize: 12,
-    color: 'var(--text-secondary)',
-    cursor: 'pointer',
-    padding: '8px 16px',
-    transition: 'all var(--transition-fast)',
-  };
-
   return (
-    <div style={{
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      height: '100vh',
-      width: '100vw',
-      background: 'var(--bg-primary)',
-    }}>
-      <div style={{
-        width: '100%',
-        maxWidth: 360,
-        padding: '48px 40px 40px',
-      }}>
-        <div style={{ textAlign: 'center', marginBottom: 40 }}>
+    <div className="flex items-center justify-center h-screen w-screen bg-app-bg">
+      <div className="w-full max-w-[360px] px-10 py-12">
+        {/* Logo */}
+        <div className="text-center mb-10">
           {isSuperadmin ? (
-            <div style={{
-              width: 48,
-              height: 48,
-              background: 'var(--accent-amber)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 20px',
-              borderRadius: '50%'
-            }}>
-              <Shield size={24} color="#fff" />
+            <div className="w-12 h-12 bg-app-amber rounded-sm flex items-center justify-center mx-auto mb-5">
+              <Shield size={24} weight="fill" className="text-white" />
             </div>
           ) : (
-            <div style={{ margin: '0 auto 20px', display: 'flex', justifyContent: 'center' }}>
-              <img src="/icone_logo.png" alt="Kaixa Logo" style={{ width: 140, height: 'auto', display: 'block' }} onError={(e) => { e.currentTarget.src = '/logo.png'; }} />
+            <div className="mx-auto mb-4 flex justify-center">
+              <img
+                src="/icone_logo.png"
+                alt="Kaixa"
+                className="h-12 w-auto"
+                onError={(e) => { e.currentTarget.src = '/logo.png'; }}
+              />
             </div>
           )}
-          <h1 style={{
-            fontSize: 20,
-            fontWeight: 600,
-            color: 'var(--text-primary)',
-            margin: 0,
-            letterSpacing: '-0.01em',
-          }}>
+          <h1 className="text-xl font-bold text-app-ink-text mb-2">
             Kaixa
           </h1>
-          <p style={{
-            fontSize: 13,
-            color: 'var(--text-muted)',
-            margin: '8px 0 0',
-          }}>
+          <p className="text-sm text-app-ink-500">
             {isSuperadmin ? 'Painel de administrador' : isRegister ? 'Registro de beta tester' : 'Acesse sua conta'}
           </p>
         </div>
 
         <form onSubmit={handleSubmit}>
           {!isSuperadmin && (
-            <div style={{ marginBottom: 12 }}>
-              <label style={{
-                display: 'block',
-                fontSize: 11,
-                fontWeight: 500,
-                color: 'var(--text-muted)',
-                marginBottom: 6,
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-              }}>
+            <div className="mb-3">
+              <label className="block text-[11px] font-bold text-app-ink-500 mb-2 uppercase tracking-wider">
                 Usuário
               </label>
-              <div style={{ position: 'relative' }}>
-                <User size={15} style={{
-                  position: 'absolute',
-                  left: 14,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: focusField === 'username' ? 'var(--accent-blue)' : 'var(--text-muted)',
-                  transition: 'color var(--transition-fast)',
-                }} />
+              <div className="relative">
+                <User 
+                  size={16} 
+                  className={`absolute left-3.5 top-1/2 -translate-y-1/2 transition-colors ${
+                    focusField === 'username' ? 'text-app-accent' : 'text-app-ink-500'
+                  }`}
+                />
                 <input
                   type="text"
                   value={username}
@@ -156,7 +76,11 @@ export default function LoginPage() {
                   placeholder="nome de usuário"
                   required
                   minLength={3}
-                  style={inputStyle('username')}
+                  className={`w-full pl-10 pr-4 py-3 text-sm bg-app-bg border transition-all outline-none ${
+                    focusField === 'username' 
+                      ? 'border-app-accent border-b-2 bg-app-panel' 
+                      : 'border-app-line'
+                  } text-app-ink-text placeholder-app-ink-500 rounded-xl`}
                   onFocus={() => setFocusField('username')}
                   onBlur={() => setFocusField(null)}
                 />
@@ -164,29 +88,19 @@ export default function LoginPage() {
             </div>
           )}
 
-          <div style={{ marginBottom: 28 }}>
-            <label style={{
-              display: 'block',
-              fontSize: 11,
-              fontWeight: 500,
-              color: 'var(--text-muted)',
-              marginBottom: 6,
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
-            }}>
+          <div className="mb-7">
+            <label className="block text-[11px] font-bold text-app-ink-500 mb-2 uppercase tracking-wider">
               {isSuperadmin ? 'Senha admin' : 'Senha'}
             </label>
-            <div style={{ position: 'relative' }}>
-              <Lock size={15} style={{
-                position: 'absolute',
-                left: 14,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: focusField === 'password'
-                  ? (isSuperadmin ? 'var(--accent-amber)' : 'var(--accent-blue)')
-                  : 'var(--text-muted)',
-                transition: 'color var(--transition-fast)',
-              }} />
+            <div className="relative">
+              <Lock 
+                size={16} 
+                className={`absolute left-3.5 top-1/2 -translate-y-1/2 transition-colors ${
+                  focusField === 'password'
+                    ? (isSuperadmin ? 'text-app-amber' : 'text-app-accent')
+                    : 'text-app-ink-500'
+                }`}
+              />
               <input
                 type="password"
                 value={password}
@@ -194,7 +108,11 @@ export default function LoginPage() {
                 placeholder={isSuperadmin ? 'senha do administrador' : 'mínimo 6 caracteres'}
                 required
                 minLength={isSuperadmin ? 1 : 6}
-                style={inputStyle('password')}
+                className={`w-full pl-10 pr-4 py-3 text-sm bg-app-bg border transition-all outline-none ${
+                  focusField === 'password'
+                    ? (isSuperadmin ? 'border-app-amber border-b-2 bg-app-panel' : 'border-app-accent border-b-2 bg-app-panel')
+                    : 'border-app-line'
+                } text-app-ink-text placeholder-app-ink-500 rounded-xl`}
                 onFocus={() => setFocusField('password')}
                 onBlur={() => setFocusField(null)}
               />
@@ -202,21 +120,22 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <div style={{
-              padding: '10px 14px',
-              marginBottom: 20,
-              fontSize: 13,
-              color: 'var(--accent-rose)',
-              background: 'rgba(244, 63, 94, 0.08)',
-              borderLeft: '2px solid var(--accent-rose)',
-            }}>
+            <div className="px-4 py-3 mb-5 text-sm text-app-coral bg-app-coral/10 border-l-2 border-app-coral rounded-lg">
               {error}
             </div>
           )}
 
-          <button type="submit" disabled={loading} style={btnPrimary}>
+          <button 
+            type="submit" 
+            disabled={loading} 
+            className={`w-full py-3 text-xs font-bold uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 transition-all shadow-glow ${
+              isSuperadmin 
+                ? 'bg-app-amber text-white hover:opacity-90' 
+                : 'bg-app-accent text-app-bg hover:opacity-90'
+            } disabled:opacity-50 disabled:cursor-not-allowed`}
+          >
             {loading ? (
-              <Loader2 size={14} className="animate-spin" />
+              <Spinner size={14} className="animate-spin" />
             ) : (
               <>
                 {isSuperadmin ? 'Entrar' : isRegister ? 'Criar conta' : 'Entrar'}
@@ -226,28 +145,20 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div style={{ marginTop: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+        <div className="mt-6 flex flex-col items-center gap-3">
           {!isSuperadmin && (
             <button
               onClick={() => setIsRegister(!isRegister)}
-              style={btnSecondary}
+              className="w-full py-2.5 text-xs font-bold border border-app-line rounded-xl text-app-ink-400 hover:bg-app-hover hover:text-app-ink-text transition-all"
             >
               {isRegister ? 'Já tem conta? Entrar' : 'Criar conta de beta tester'}
             </button>
           )}
           <button
             onClick={() => { setIsSuperadmin(!isSuperadmin); setIsRegister(false); }}
-            style={{
-              ...btnSecondary,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 11,
-              color: 'var(--text-muted)',
-              borderColor: 'var(--border-subtle)',
-            }}
+            className="w-full py-2.5 text-[11px] font-bold border border-app-line rounded-xl text-app-ink-500 hover:bg-app-hover hover:text-app-ink-text transition-all flex items-center justify-center gap-2"
           >
-            <Shield size={11} />
+            <Shield size={12} />
             {isSuperadmin ? 'Voltar ao login normal' : 'Entrar como administrador'}
           </button>
         </div>

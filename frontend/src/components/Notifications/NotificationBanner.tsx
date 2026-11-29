@@ -1,12 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import { useNotificationStore } from '../../store/notificationStore';
-import { Bell, X, Info, AlertTriangle, CheckCircle, AlertCircle } from 'lucide-react';
+import { Bell, X, Info, Warning, CheckCircle, WarningCircle } from '@phosphor-icons/react';
 
 const typeIcons: Record<string, React.ReactNode> = {
   info: <Info size={16} />,
-  warning: <AlertTriangle size={16} />,
-  success: <CheckCircle size={16} />,
-  error: <AlertCircle size={16} />,
+  warning: <Warning size={16} />,
+  success: <CheckCircle size={16} weight="fill" />,
+  error: <WarningCircle size={16} weight="fill" />,
 };
 
 const typeColors: Record<string, string> = {
@@ -48,72 +48,29 @@ export default function NotificationBanner() {
   }, [isOpen, togglePanel]);
 
   return (
-    <div ref={panelRef} style={{ position: 'relative' }}>
+    <div ref={panelRef} className="relative">
       <button
         onClick={togglePanel}
-        className="btn-ghost"
-        style={{ position: 'relative', padding: 8 }}
+        className="relative w-7 h-7 rounded-sm flex items-center justify-center text-app-ink-500 hover:text-app-ink-text hover:bg-app-hover transition-colors"
+        aria-label="Notificações"
       >
-        <Bell size={18} />
+        <Bell size={17} />
         {unreadCount > 0 && (
-          <span style={{
-            position: 'absolute',
-            top: 2,
-            right: 2,
-            width: 16,
-            height: 16,
-            borderRadius: '50%',
-            background: 'var(--accent-rose)',
-            color: '#fff',
-            fontSize: 9,
-            fontWeight: 700,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}>
-            {unreadCount > 9 ? '9+' : unreadCount}
-          </span>
+          <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-app-coral ring-2 ring-app-bg" />
         )}
       </button>
 
       {isOpen && (
-        <div style={{
-          position: 'absolute',
-          top: '100%',
-          right: 0,
-          marginTop: 8,
-          width: 340,
-          maxHeight: 420,
-          overflowY: 'auto',
-          background: 'var(--bg-secondary)',
-          border: '1px solid var(--border-primary)',
-          borderRadius: 'var(--radius-md)',
-          boxShadow: 'var(--shadow-lg)',
-          zIndex: 9990,
-          animation: 'fadeIn 0.15s ease',
-        }}>
-          <div style={{
-            padding: '12px 16px',
-            borderBottom: '1px solid var(--border-primary)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}>
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
-              Notificações
-            </span>
-            <button onClick={togglePanel} className="btn-ghost" style={{ padding: 4 }}>
+        <div className="absolute top-full right-0 mt-2 w-[340px] max-h-[420px] overflow-y-auto bg-app-bg border border-app-line rounded-md shadow-lg z-[9990] animate-fadeIn">
+          <div className="px-4 py-3 border-b border-app-line flex items-center justify-between">
+            <span className="text-sm font-semibold text-app-ink-text">Notificações</span>
+            <button onClick={togglePanel} className="p-1 text-app-ink-500 hover:text-app-ink-text transition-colors">
               <X size={14} />
             </button>
           </div>
 
           {notifications.length === 0 ? (
-            <div style={{
-              padding: 32,
-              textAlign: 'center',
-              color: 'var(--text-muted)',
-              fontSize: 13,
-            }}>
+            <div className="px-4 py-8 text-center text-app-ink-500 text-sm">
               Nenhuma notificação
             </div>
           ) : (
@@ -121,39 +78,27 @@ export default function NotificationBanner() {
               <div
                 key={n.id}
                 onClick={() => !n.read && markAsRead(n.id)}
-                style={{
-                  padding: '12px 16px',
-                  borderBottom: '1px solid var(--border-subtle)',
-                  cursor: n.read ? 'default' : 'pointer',
-                  opacity: n.read ? 0.6 : 1,
-                  background: n.read ? 'transparent' : 'var(--bg-hover)',
-                  transition: 'background var(--transition-fast)',
-                }}
+                className={`px-4 py-3 border-b border-app-line transition-colors ${
+                  n.read ? 'opacity-60' : 'bg-app-hover cursor-pointer'
+                }`}
               >
-                <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                  <span style={{ color: typeColors[n.type] || typeColors.info, marginTop: 1, flexShrink: 0 }}>
+                <div className="flex gap-3 items-start">
+                  <span style={{ color: typeColors[n.type] || typeColors.info }} className="mt-0.5 flex-shrink-0">
                     {typeIcons[n.type] || typeIcons.info}
                   </span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)', marginBottom: 2 }}>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-app-ink-text mb-0.5">
                       {n.title}
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                    <div className="text-xs text-app-ink-400 leading-relaxed">
                       {n.message}
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                    <div className="text-[11px] text-app-ink-500 mt-1">
                       {timeAgo(n.created_at)}
                     </div>
                   </div>
                   {!n.read && (
-                    <div style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: '50%',
-                      background: 'var(--accent-blue)',
-                      flexShrink: 0,
-                      marginTop: 6,
-                    }} />
+                    <div className="w-2 h-2 rounded-full bg-app-accent flex-shrink-0 mt-1.5" />
                   )}
                 </div>
               </div>

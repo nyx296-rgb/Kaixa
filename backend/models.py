@@ -150,6 +150,7 @@ class UserSchema(BaseModel):
     role: str
     created_at: int
     expires_at: Optional[int] = None
+    group_id: Optional[str] = None
 
 # ── Admin ──
 
@@ -160,10 +161,18 @@ class CreateBetaUserRequest(BaseModel):
     username: str = Field(min_length=3, max_length=30)
     password: str = Field(min_length=6)
     expires_at: Optional[int] = None  # unix timestamp, null = never
+    group_id: Optional[str] = None  # For multi-tenancy preparation
 
 class UpdateUserRequest(BaseModel):
     expires_at: Optional[int] = None
     role: Optional[str] = None
+    group_id: Optional[str] = None
+
+
+class CreateGroupRequest(BaseModel):
+    id: str  # UUID or custom identifier
+    name: str  # Group name (unique)
+    description: Optional[str] = None
 
 # ── Notifications ──
 

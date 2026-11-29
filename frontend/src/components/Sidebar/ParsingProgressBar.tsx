@@ -2,7 +2,7 @@
 // Granular progress bar shown during mailbox indexing with cancel button
 
 import React from 'react';
-import { X, FolderOpen, Loader2 } from 'lucide-react';
+import { X, FolderOpen, Spinner } from '@phosphor-icons/react';
 import { useEmailStore } from '../../store/emailStore';
 import { cancelJob } from '../../lib/api';
 
@@ -35,45 +35,42 @@ export default function ParsingProgressBar() {
   return (
     <div
       id="parsing-progress-bar"
-      className="flex-shrink-0 px-3 py-2 border-b border-[var(--border-primary)] bg-[var(--bg-secondary)]"
+      className="flex-shrink-0 px-3 py-2.5 border border-app-line rounded-xl bg-app-card mx-1 mb-2"
     >
       {/* Header row */}
-      <div className="flex items-center justify-between mb-1.5">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-400">
-          <Loader2 size={12} className="animate-spin" />
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-app-accent">
+          <Spinner size={12} className="animate-spin" />
           <span>Indexando…</span>
         </div>
         <button
           id="btn-cancel-indexing"
           onClick={handleCancel}
           title="Cancelar indexação"
-          className="p-0.5 rounded hover:bg-red-500/15 text-slate-500 hover:text-red-400 transition-colors"
+          className="p-0.5 rounded hover:bg-app-coral/15 text-app-ink-500 hover:text-app-coral transition-colors"
         >
           <X size={12} />
         </button>
       </div>
 
       {/* Progress bar */}
-      <div className="h-1.5 bg-slate-700/60 rounded-full overflow-hidden mb-1.5">
+      <div className="progress-bar mb-2">
         <div
-          className="h-full rounded-full transition-all duration-500"
-          style={{
-            width: `${pct}%`,
-            background: 'linear-gradient(90deg, #3b82f6 0%, #6366f1 100%)',
-          }}
+          className="progress-bar-fill"
+          style={{ width: `${pct}%` }}
         />
       </div>
 
       {/* Stats row */}
-      <div className="flex items-center justify-between text-[10px] text-slate-500">
+      <div className="flex items-center justify-between text-[10px] text-app-ink-500">
         <span>{indexedFmt} / {totalFmt} emails</span>
         <span>{pct}%</span>
       </div>
 
       {/* Current folder */}
       {current_folder && (
-        <div className="flex items-center gap-1 mt-1 text-[10px] text-slate-600 truncate">
-          <FolderOpen size={10} className="flex-shrink-0 text-blue-500/60" />
+        <div className="flex items-center gap-1 mt-1 text-[10px] text-app-ink-500 truncate">
+          <FolderOpen size={10} className="flex-shrink-0 text-app-accent/60" />
           <span className="truncate">{current_folder}</span>
         </div>
       )}

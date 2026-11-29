@@ -3,10 +3,13 @@
 
 import React, { useRef, useEffect, useState } from 'react';
 import {
-  FileDown, Paperclip, Download, Eye, AlertTriangle, Loader2,
-  Archive, ChevronRight, FileText, Image, FileType, Table,
-  Presentation, Globe, FileArchive, ZoomIn, ZoomOut, RotateCcw,
-} from 'lucide-react';
+  FilePdf, FileArchive, Download, Eye, Warning,
+  CaretRight, FileText, Image, FileXls,
+  FileDoc, Globe, Files, MagnifyingGlassPlus,
+  MagnifyingGlassMinus, ArrowsOut, Printer, DotsThreeOutline,
+  ShieldCheck, ArrowLeft, Archive, Trash, ArrowUUpLeft, X,
+  BookOpen, Info, Copy, Check
+} from '@phosphor-icons/react';
 import { useEmailStore } from '../../store/emailStore';
 import { getAttachmentUrl } from '../../lib/api';
 import { format } from 'date-fns';
@@ -27,7 +30,7 @@ function formatBytes(bytes: number): string {
 function getInlineViewableType(filename: string, mimeType: string): 'image' | 'pdf' | 'text' | 'html' | 'spreadsheet' | 'office' | null {
   const name = filename.toLowerCase();
   const mime = mimeType.toLowerCase();
-  
+
   if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(name)) {
     return 'image';
   }
@@ -38,7 +41,7 @@ function getInlineViewableType(filename: string, mimeType: string): 'image' | 'p
     return 'html';
   }
   if (
-    mime.startsWith('text/') || 
+    mime.startsWith('text/') ||
     mime === 'application/json' ||
     /\.(txt|log|json|csv|xml|ini|md)$/i.test(name)
   ) {
@@ -61,215 +64,338 @@ function getInlineViewableType(filename: string, mimeType: string): 'image' | 'p
   return null;
 }
 
-function EmailHeader({ onExportPdf, onExportZip, isZipping, hasAttachments }: {
+function EmailHeader({
+  onExportPdf,
+  onExportZip,
+  onPrint,
+  onToggleMeta,
+  showMeta,
+  isZipping,
+  hasAttachments,
+  readingMode,
+  setReadingMode,
+}: {
   onExportPdf: () => void;
   onExportZip: () => void;
+  onPrint: () => void;
+  onToggleMeta: () => void;
+  showMeta: boolean;
   isZipping: boolean;
   hasAttachments: boolean;
+  readingMode: boolean;
+  setReadingMode: (r: boolean) => void;
 }) {
   const email = useEmailStore((s) => s.emailDetail);
   const selectedFolderPath = useEmailStore((s) => s.selectedFolderPath);
   const activeMailbox = useEmailStore((s) => s.activeMailbox);
+  const viewMode = useEmailStore((s) => s.viewMode);
+  const archiveEmail = useEmailStore((s) => s.archiveEmail);
+  const trashEmail = useEmailStore((s) => s.trashEmail);
+  const restoreEmail = useEmailStore((s) => s.restoreEmail);
+  const [showMenu, setShowMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setShowMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   if (!email) return null;
 
   const dateStr = email.date_ts
     ? format(new Date(email.date_ts * 1000), "dd 'de' MMMM 'de' yyyy 'às' HH:mm", { locale: ptBR })
     : 'Data desconhecida';
 
-  const folderName = selectedFolderPath?.split('/').pop() || 'INBOX';
-  const mailboxName = activeMailbox?.name || 'Mailbox';
+  const folderName = selectedFolderPath?.split('/').pop() || 'Caixa de Entrada';
+  const mailboxName = activeMailbox?.name || 'Mailbox Principal';
+  const senderInitials = email.sender?.substring(0, 2).toUpperCase() || '??';
 
   return (
-    <div className="px-5 py-4 border-b border-[var(--border-primary)] animate-fadeIn">
-      {/* Top row: Breadcrumb + Action buttons */}
-      <div className="flex items-start justify-between gap-4 mb-3">
-        {/* Breadcrumb */}
-        <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] flex-wrap">
+    <>
+      {/* Top Bar: Breadcrumb + Actions */}
+      <div className="px-5 py-2 bg-app-bg border-b border-app-line flex items-center gap-2 overflow-hidden shrink-0">
+        <div className="hidden md:flex items-center gap-2 flex-shrink-0">
           <span>{mailboxName}</span>
-          <ChevronRight size={10} />
+          <CaretRight size={10} />
           <span>{folderName}</span>
-          <ChevronRight size={10} />
-          <span className="text-[var(--text-secondary)] truncate max-w-[200px]">{email.subject || '(Sem assunto)'}</span>
+          <CaretRight size={10} className="text-app-accent" />
         </div>
+        <span className="text-app-ink-300 truncate">{email.subject || '(Sem assunto)'}</span>
 
-        {/* Action buttons */}
-        <div className="flex items-center gap-1 flex-shrink-0">
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            onClick={() => setReadingMode(!readingMode)}
+            className={`btn btn-ghost text-[10px] px-2.5 h-6 rounded-sm flex items-center gap-1 transition-colors ${
+              readingMode ? 'bg-app-accent/10 border-app-accent/30 text-app-accent' : 'text-app-ink-500 hover:text-app-ink-text hover:bg-app-hover'
+            }`}
+            title="Modo leitura"
+          >
+            <BookOpen size={12} />
+            Modo leitura
+          </button>
           <button
             onClick={onExportPdf}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-all duration-150 cursor-pointer"
-            style={{
-              color: 'var(--text-secondary)',
-              background: 'var(--bg-tertiary)',
-              border: '1px solid var(--border-primary)',
-            }}
-            title="Exportar como PDF (P)"
-            onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent-blue)'; e.currentTarget.style.color = 'var(--accent-blue)'; }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border-primary)'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+            className="btn btn-ghost text-[10px] px-2.5 h-6 rounded-sm flex items-center gap-1 transition-colors"
+            title="Exportar PDF (P)"
           >
-            <FileDown size={13} /> PDF
+            <FilePdf size={13} /> PDF
           </button>
-
-          {hasAttachments && (
-            <button
-              onClick={onExportZip}
-              disabled={isZipping}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-all duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{
-                color: 'var(--text-secondary)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-primary)',
-              }}
-              title="Baixar e-mail + anexos como .zip"
-              onMouseEnter={e => { if (!isZipping) { e.currentTarget.style.borderColor = 'var(--accent-emerald)'; e.currentTarget.style.color = 'var(--accent-emerald)'; } }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border-primary)'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
-            >
-              {isZipping ? <Loader2 size={13} className="animate-spin" /> : <Archive size={13} />}
-              {isZipping ? 'ZIP…' : 'ZIP'}
-            </button>
-          )}
+          <button
+            onClick={() => useEmailStore.getState().setMobilePanelView('list')}
+            className="btn btn-ghost text-[10px] px-2.5 h-6 rounded-sm flex items-center gap-1 transition-colors"
+            title="Original (EML)"
+          >
+            <Globe size={13} /> Original
+          </button>
+          <button
+            onClick={() => setShowMenu(!showMenu)}
+            className="btn btn-ghost text-[10px] px-2.5 h-6 rounded-sm flex items-center gap-1 transition-colors"
+            title="Mais ações"
+          >
+            <DotsThreeOutline size={13} />
+          </button>
         </div>
       </div>
 
-      {/* Subject */}
-      <h2 className="text-[15px] font-semibold text-[var(--text-primary)] mb-3 leading-snug">
-        {email.subject || '(Sem assunto)'}
-      </h2>
-
-      {/* Meta grid */}
-      <div className="space-y-1.5 text-[12px]">
-        <div className="flex gap-2">
-          <span className="text-[var(--text-muted)] w-12 flex-shrink-0 font-medium">De:</span>
-          <span className="text-[var(--text-primary)]">{email.sender}</span>
-        </div>
-        <div className="flex gap-2">
-          <span className="text-[var(--text-muted)] w-12 flex-shrink-0 font-medium">Para:</span>
-          <span className="text-[var(--text-secondary)]">{email.recipients?.join(', ')}</span>
-        </div>
-        {email.cc && email.cc.length > 0 && (
-          <div className="flex gap-2">
-            <span className="text-[var(--text-muted)] w-12 flex-shrink-0 font-medium">CC:</span>
-            <span className="text-[var(--text-secondary)]">{email.cc.join(', ')}</span>
+      {/* Viewer Header */}
+      <div className="px-5 py-3.5 border-b border-app-line bg-app-bg shrink-0 space-y-2">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-[16px] font-semibold text-app-ink-text leading-snug">
+              {email.subject || '(Sem assunto)'}
+            </h2>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-app-ink-400 mt-1">
+              <span>
+                <span className="text-app-ink-500">De:</span>{' '}
+                <span className="text-app-ink-text font-medium">{email.sender}</span>
+              </span>
+              <span className="text-app-line">·</span>
+              <span className="truncate">
+                <span className="text-app-ink-500">Para:</span>{' '}
+                {email.recipients?.join(', ')}
+              </span>
+            </div>
           </div>
-        )}
-        <div className="flex gap-2">
-          <span className="text-[var(--text-muted)] w-12 flex-shrink-0 font-medium">Data:</span>
-          <span className="text-[var(--text-secondary)]">{dateStr}</span>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={onExportPdf}
+              className="btn btn-ghost text-[12px] h-7 px-2.5"
+              title="Exportar PDF (P)"
+            >
+              <FilePdf size={14} /> PDF
+            </button>
+            {hasAttachments && (
+              <button
+                onClick={onExportZip}
+                disabled={isZipping}
+                className="btn btn-ghost text-[12px] h-7 px-2.5 disabled:opacity-50"
+                title="Exportar anexos em ZIP"
+              >
+                <FileArchive size={14} /> {isZipping ? 'ZIP…' : 'ZIP'}
+              </button>
+            )}
+            <span className="w-px h-4 bg-app-line mx-0.5" aria-hidden="true" />
+            <button
+              onClick={onToggleMeta}
+              className={`w-7 h-7 rounded-sm flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50 ${
+                showMeta
+                  ? 'bg-app-hover text-app-accent'
+                  : 'text-app-ink-500 hover:text-app-ink-text hover:bg-app-hover'
+              }`}
+              title="Metadados técnicos"
+            >
+              <Info size={15} />
+            </button>
+            <button
+              onClick={onPrint}
+              className="w-7 h-7 rounded-sm flex items-center justify-center text-app-ink-500 hover:text-app-ink-text hover:bg-app-hover transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50"
+              title="Imprimir"
+            >
+              <Printer size={15} />
+            </button>
+            <div className="relative" ref={menuRef}>
+              <button
+                onClick={() => setShowMenu(!showMenu)}
+                className="w-7 h-7 rounded-sm flex items-center justify-center text-app-ink-500 hover:text-app-ink-text hover:bg-app-hover transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50"
+                title="Mais ações"
+              >
+                <DotsThreeOutline size={15} />
+              </button>
+              {showMenu && (
+                <div className="absolute right-0 top-8 z-50 w-44 bg-app-card border border-app-line rounded-sm shadow-md py-1">
+                  {viewMode === 'normal' && (
+                    <>
+                      <button
+                        onClick={() => { archiveEmail(email.id); setShowMenu(false); }}
+                        className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12.5px] text-app-ink-text hover:bg-app-hover transition-colors"
+                      >
+                        <Archive size={14} className="text-app-ink-400" />
+                        Arquivar
+                      </button>
+                      <button
+                        onClick={() => { trashEmail(email.id); setShowMenu(false); }}
+                        className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12.5px] text-app-coral hover:bg-app-hover transition-colors"
+                      >
+                        <Trash size={14} />
+                        Excluir
+                      </button>
+                    </>
+                  )}
+                  {(viewMode === 'archived' || viewMode === 'trash') && (
+                    <button
+                      onClick={() => { restoreEmail(email.id); setShowMenu(false); }}
+                      className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12.5px] text-app-ink-text hover:bg-app-hover transition-colors"
+                    >
+                      <ArrowUUpLeft size={14} className="text-app-ink-400" />
+                      Restaurar
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <TagPicker emailId={email.id} emailTags={email.tags || []} />
+          <span className="font-mono text-[12px] text-app-ink-500 whitespace-nowrap shrink-0">
+            {dateStr}
+          </span>
         </div>
       </div>
-
-      {/* Importance & parse error badges */}
-      <div className="flex items-center gap-2 mt-2">
-        {email.importance === 'high' && (
-          <span className="badge badge-red text-[10px]">
-            <AlertTriangle size={10} className="mr-1" /> Alta prioridade
-          </span>
-        )}
-        {email.parse_error && (
-          <span className="badge badge-red text-[10px]">
-            ⚠ Erro de parsing parcial
-          </span>
-        )}
-      </div>
-
-      {/* Tags */}
-      <div className="mt-3">
-        <TagPicker emailId={email.id} emailTags={email.tags || []} />
-      </div>
-    </div>
+    </>
   );
 }
 
 function getFileIcon(filename: string, mimeType: string) {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
   if (mimeType.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(filename)) {
-    return { icon: <Image size={14} />, color: 'text-[var(--accent-blue)]', bg: 'bg-[var(--accent-blue)]/15' };
+    return { icon: <Image size={18} weight="fill" />, color: 'text-app-coral' };
   }
   if (mimeType === 'application/pdf' || ext === 'pdf') {
-    return { icon: <FileText size={14} />, color: 'text-[var(--accent-rose)]', bg: 'bg-[var(--accent-rose)]/15' };
+    return { icon: <FilePdf size={18} weight="fill" />, color: 'text-app-coral' };
   }
   if (/\.(xlsx?|csv)$/i.test(filename)) {
-    return { icon: <Table size={14} />, color: 'text-[var(--accent-emerald)]', bg: 'bg-[var(--accent-emerald)]/15' };
+    return { icon: <FileXls size={18} weight="fill" />, color: 'text-app-accent' };
   }
   if (/\.(docx?|pptx?)$/i.test(filename)) {
-    return { icon: <Presentation size={14} />, color: 'text-[var(--accent-amber)]', bg: 'bg-[var(--accent-amber)]/15' };
+    return { icon: <FileDoc size={18} weight="fill" />, color: 'text-blue-400' };
   }
   if (/\.(html?|xhtml)$/i.test(filename)) {
-    return { icon: <Globe size={14} />, color: 'text-[var(--accent-indigo)]', bg: 'bg-[var(--accent-indigo)]/15' };
+    return { icon: <Globe size={18} weight="fill" />, color: 'text-app-amber' };
   }
   if (/\.(zip|rar|7z|tar|gz)$/i.test(filename)) {
-    return { icon: <FileArchive size={14} />, color: 'text-[var(--text-secondary)]', bg: 'bg-[var(--text-secondary)]/15' };
+    return { icon: <Files size={18} weight="fill" />, color: 'text-app-ink-400' };
   }
-  return { icon: <FileType size={14} />, color: 'text-[var(--text-muted)]', bg: 'bg-[var(--text-muted)]/15' };
+  return { icon: <FileText size={18} weight="fill" />, color: 'text-app-ink-400' };
 }
 
-function AttachmentBar({ onPreview }: { onPreview: (att: any) => void }) {
+function AttachmentBar({ onPreview }: { onPreview: (att: any, list: any[]) => void }) {
   const email = useEmailStore((s) => s.emailDetail);
   if (!email?.attachments?.length) return null;
 
   return (
-    <div className="px-5 py-3 border-b border-[var(--border-primary)] bg-[var(--bg-secondary)]/40 animate-fadeIn">
-      <div className="flex items-center gap-2.5 flex-wrap">
-        <div className="flex items-center gap-1.5 mr-1">
-          <Paperclip size={14} className="text-[var(--text-muted)]" />
-          <span className="text-xs text-[var(--text-muted)] font-medium">
-            {email.attachments.length} anexo{email.attachments.length > 1 ? 's' : ''}
-          </span>
-        </div>
+    <div className="px-5 py-2 border-b border-app-line bg-app-panel flex items-center gap-2.5 overflow-x-auto no-scrollbar shrink-0">
+      <span className="font-mono text-[11px] font-medium text-app-ink-500 whitespace-nowrap">
+        Anexos ({email.attachments.length})
+      </span>
+      <div className="flex items-center gap-1.5">
         {email.attachments.map((att) => {
           const viewableType = getInlineViewableType(att.filename, att.mime_type);
           const fileIcon = getFileIcon(att.filename, att.mime_type);
-          
+
           return (
             <div
               key={att.id}
-              className="
-                group flex items-center gap-2 pl-3 pr-2 py-2 rounded-lg
-                bg-[var(--bg-tertiary)] border border-[var(--border-primary)]
-                text-sm text-[var(--text-secondary)]
-                hover:border-[var(--accent-blue)]/30
-                transition-all duration-150
-              "
+              onClick={() => viewableType && onPreview(att, email.attachments)}
+              className={`flex items-center gap-2 px-2 py-1 rounded-sm bg-app-bg border border-app-line hover:border-app-accent/60 transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50 ${
+                viewableType ? 'cursor-pointer' : ''
+              }`}
             >
-              <div className={`p-1.5 rounded-md ${fileIcon.bg} ${fileIcon.color}`}>
-                {fileIcon.icon}
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="truncate max-w-[140px] font-medium text-[12px] leading-tight text-[var(--text-primary)]">{att.filename}</span>
-                <span className="text-[var(--text-muted)] text-[10px] leading-tight">{formatBytes(att.size)}</span>
-              </div>
-              
-              <div className="flex items-center gap-1 ml-1">
-                {viewableType && (
-                  <button
-                    onClick={() => onPreview(att)}
-                    className="
-                      p-1.5 rounded-md 
-                      text-[var(--text-muted)] hover:text-[var(--accent-blue)] 
-                      hover:bg-[var(--accent-blue)]/10 
-                      transition-all duration-100 cursor-pointer
-                    "
-                    title="Visualizar"
-                  >
-                    <Eye size={14} />
-                  </button>
-                )}
-                <a
-                  href={getAttachmentUrl(att.id)}
-                  download={att.filename}
-                  className="
-                    p-1.5 rounded-md 
-                    text-[var(--text-muted)] hover:text-[var(--text-primary)] 
-                    hover:bg-[var(--bg-hover)] 
-                    transition-all duration-100
-                  "
-                  title="Download"
-                >
-                  <Download size={14} />
-                </a>
-              </div>
+              <span className={fileIcon.color}>{fileIcon.icon}</span>
+              <span className="text-[12px] font-medium text-app-ink-text truncate max-w-[150px]">{att.filename}</span>
+              <span className="font-mono text-[11px] text-app-ink-500 tabular-nums">{formatBytes(att.size)}</span>
+              <a
+                href={getAttachmentUrl(att.id)}
+                download={att.filename}
+                onClick={(e) => e.stopPropagation()}
+                className="p-0.5 rounded-sm text-app-ink-500 hover:text-app-accent transition-colors"
+                title="Baixar"
+              >
+                <Download size={12} />
+              </a>
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+function EmailMetaDrawer({ isOpen }: { isOpen: boolean }) {
+  const email = useEmailStore((s) => s.emailDetail);
+  const [copiedId, setCopiedId] = useState(false);
+
+  if (!isOpen || !email) return null;
+
+  const isoDate = email.date_ts ? new Date(email.date_ts * 1000).toISOString() : '—';
+
+  const handleCopyId = () => {
+    navigator.clipboard.writeText(email.id);
+    setCopiedId(true);
+    setTimeout(() => setCopiedId(false), 1800);
+  };
+
+  return (
+    <div className="px-6 py-3 bg-app-bg border-b border-app-line text-[11px] font-mono space-y-1.5 shrink-0">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-app-ink-500 shrink-0">ID:</span>
+          <span className="text-app-ink-300 truncate">{email.id}</span>
+          <button
+            onClick={handleCopyId}
+            className="p-0.5 rounded text-app-ink-500 hover:text-app-accent transition-colors"
+            title="Copiar ID"
+          >
+            {copiedId ? <Check size={12} className="text-app-emerald" /> : <Copy size={12} />}
+          </button>
+        </div>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-app-ink-500 shrink-0">Pasta:</span>
+          <span className="text-app-ink-300 truncate">{email.folder_path}</span>
+        </div>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-app-ink-500 shrink-0">Data ISO:</span>
+          <span className="text-app-ink-300 truncate">{isoDate}</span>
+        </div>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-app-ink-500 shrink-0">Importância:</span>
+          <span className="text-app-ink-300">{email.importance || 'normal'}</span>
+        </div>
+        {email.cc && email.cc.length > 0 && (
+          <div className="flex items-center gap-2 min-w-0 md:col-span-2">
+            <span className="text-app-ink-500 shrink-0">CC:</span>
+            <span className="text-app-ink-300 truncate">{email.cc.join(', ')}</span>
+          </div>
+        )}
+        {email.bcc && email.bcc.length > 0 && (
+          <div className="flex items-center gap-2 min-w-0 md:col-span-2">
+            <span className="text-app-ink-500 shrink-0">BCC:</span>
+            <span className="text-app-ink-300 truncate">{email.bcc.join(', ')}</span>
+          </div>
+        )}
+        {email.parse_error && (
+          <div className="flex items-center gap-2 min-w-0 md:col-span-2 text-app-coral">
+            <span className="shrink-0">Parse error:</span>
+            <span className="truncate">{email.parse_error}</span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -285,12 +411,8 @@ function processAndSanitizeHtml(html: string, showImages: boolean): ProcessedRes
 
   let hasExternalImages = false;
 
-  // Note: removeAllHooks() is used here because this function is called in isolated contexts
-  // and DOMPurify's hook API doesn't support scoped instances
   DOMPurify.removeAllHooks();
 
-  // 1. Sanitizar com DOMPurify (remove scripts, on*, javascript:, objects, applets, iframes etc)
-  // Adicionamos um hook para interceptar URLs de imagens e estilos e bloquear se necessário.
   DOMPurify.addHook('uponSanitizeElement', (node, data) => {
     if (data.tagName === 'img') {
       const el = node as Element;
@@ -316,7 +438,7 @@ function processAndSanitizeHtml(html: string, showImages: boolean): ProcessedRes
           const newStyle = style.replace(/url\((['"]?)(https?:\/\/|\/\/)([^'")]+)\1\)/gi, 'url()');
           node.setAttribute('style', newStyle);
           node.setAttribute('data-blocked-bg', style);
-          data.attrValue = newStyle; // Update DOMPurify internal state
+          data.attrValue = newStyle;
         }
       }
     }
@@ -329,7 +451,6 @@ function processAndSanitizeHtml(html: string, showImages: boolean): ProcessedRes
     ADD_ATTR: ['target', 'data-blocked-src', 'data-blocked-bg'],
   });
 
-  // Cleanup hooks after use to prevent leaking to other components
   DOMPurify.removeAllHooks();
 
   return {
@@ -345,6 +466,7 @@ function EmailBody() {
   const [viewMode, setViewMode] = useState<'html' | 'text'>('html');
   const [showExternalImages, setShowExternalImages] = useState(false);
   const [hasExternalImages, setHasExternalImages] = useState(false);
+  const [readingMode, setReadingMode] = useState(true);
   const [processedHtml, setProcessedHtml] = useState('');
 
   const { zoom, zoomIn, zoomOut, resetZoom, zoomPercent, bindWheel } = useZoom({
@@ -359,7 +481,6 @@ function EmailBody() {
     text: email?.body_text || '',
   });
 
-  // Auto-select mode: html if available, else text
   useEffect(() => {
     if (email && !email.body_html && email.body_text) {
       setViewMode('text');
@@ -389,34 +510,48 @@ function EmailBody() {
     if (viewMode === 'html' && processedHtml) {
       const doc = iframeRef.current.contentDocument;
       if (doc) {
-        // Read theme CSS vars from document root — respects dark/light switching
         const root = document.documentElement;
         const cs = getComputedStyle(root);
-        const iframeBg   = cs.getPropertyValue('--iframe-bg').trim()   || '#0D1117';
-        const iframeText = cs.getPropertyValue('--iframe-text').trim() || '#E6EDF3';
-        const iframeLink = cs.getPropertyValue('--iframe-link').trim() || '#60a5fa';
-        const iframeCodeBg = cs.getPropertyValue('--iframe-code-bg').trim() || '#161B22';
-        const iframeBq   = cs.getPropertyValue('--iframe-blockquote').trim() || '#21262D';
-        const iframeBqTx = cs.getPropertyValue('--iframe-blockquote-text').trim() || '#8B949E';
+        const iframeBg = cs.getPropertyValue('--iframe-bg').trim() || '#0f1117';
+        const iframeText = cs.getPropertyValue('--iframe-text').trim() || '#e4e4e7';
+        const iframeLink = cs.getPropertyValue('--iframe-link').trim() || '#00d4aa';
+        const iframeCodeBg = cs.getPropertyValue('--iframe-code-bg').trim() || '#1a1d27';
+        const iframeBq = cs.getPropertyValue('--iframe-blockquote').trim() || '#2d3343';
+        const iframeBqTx = cs.getPropertyValue('--iframe-blockquote-text').trim() || '#94a3b8';
+        const isDarkTheme = root.getAttribute('data-theme') === 'dark';
+        const readingModeCss = readingMode ? `
+          * {
+            background-color: transparent !important;
+            color: inherit !important;
+          }
+          body {
+            background-color: ${iframeBg} !important;
+            color: ${iframeText} !important;
+          }
+          a { color: ${iframeLink} !important; }
+        ` : '';
         doc.open();
         doc.write(`
           <!DOCTYPE html>
           <html>
           <head>
             <style>
+              * { box-sizing: border-box; }
+              html { color-scheme: ${isDarkTheme ? 'dark' : 'light'}; }
               body {
-                font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-                font-size: 13px;
+                font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+                font-size: 15px;
                 line-height: 1.65;
                 color: ${iframeText};
                 background: ${iframeBg};
-                padding: 20px;
+                padding: 24px;
                 margin: 0;
                 word-wrap: break-word;
                 overflow-wrap: break-word;
                 transform: scale(${zoom});
                 transform-origin: top left;
                 width: ${100 / zoom}%;
+                overflow-x: hidden;
               }
               a { color: ${iframeLink}; text-decoration: none; }
               a:hover { text-decoration: underline; }
@@ -425,7 +560,7 @@ function EmailBody() {
               td, th { padding: 6px 8px; border: 1px solid ${iframeBq}; }
               pre, code {
                 white-space: pre-wrap;
-                font-family: 'JetBrains Mono', 'Fira Code', monospace;
+                font-family: 'IBM Plex Mono', monospace;
                 font-size: 12px;
                 background: ${iframeCodeBg};
                 padding: 2px 5px;
@@ -439,6 +574,7 @@ function EmailBody() {
                 color: ${iframeBqTx};
               }
               hr { border: none; border-top: 1px solid ${iframeBq}; margin: 16px 0; }
+              ${readingModeCss}
             </style>
           </head>
           <body>${processedHtml}</body>
@@ -447,34 +583,29 @@ function EmailBody() {
         doc.close();
       }
     }
-  }, [email, viewMode, processedHtml, zoom]);
+  }, [email, viewMode, processedHtml, zoom, readingMode]);
 
   if (!email) return null;
 
   const hasHtml = !!email.body_html;
   const hasText = !!email.body_text;
 
-  const textFontSize = Math.round(13 * zoom);
+  const textFontSize = Math.round(15 * zoom);
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden" ref={bodyContainerRef}>
       {/* Privacy Warning Banner */}
       {hasHtml && hasExternalImages && !showExternalImages && (
-        <div className="flex-shrink-0 px-5 py-2 bg-[var(--accent-blue)]/10 border-b border-[var(--accent-blue)]/20 flex items-center justify-between text-[11px] text-[var(--accent-blue)] animate-fadeIn">
-          <div className="flex items-center gap-2">
-            <span className="text-[13px]">🛡️</span>
-            <span>Para proteger sua privacidade, imagens externas foram bloqueadas.</span>
+        <div className="px-6 py-2 bg-app-amber/10 border-b border-app-amber/20 flex items-center justify-between">
+          <div className="flex items-center gap-3 text-app-amber text-[11px] font-medium">
+            <Warning size={16} />
+            Imagens externas foram bloqueadas para proteger sua privacidade.
           </div>
           <button
             onClick={() => setShowExternalImages(true)}
-            className="
-              px-2.5 py-1 rounded-md text-[10px] font-semibold uppercase tracking-wider
-              text-[var(--accent-blue)] bg-[var(--accent-blue)]/20 hover:bg-[var(--accent-blue)]/30
-              border border-[var(--accent-blue)]/30 hover:border-[var(--accent-blue)]/40
-              transition-all duration-150 cursor-pointer
-            "
+            className="text-[11px] font-bold text-app-amber hover:underline"
           >
-            Carregar Imagens
+            Permitir imagens
           </button>
         </div>
       )}
@@ -484,22 +615,21 @@ function EmailBody() {
         {viewMode === 'html' && hasHtml ? (
           <iframe
             ref={iframeRef}
-            sandbox="allow-same-origin"
-            className="flex-1 w-full border-none bg-[#0D1117]"
+            className="flex-1 w-full border-none bg-[var(--iframe-bg)]"
             title="Email body"
           />
         ) : hasText ? (
-          <div className="flex-1 overflow-y-auto px-5 py-4">
+          <div className="flex-1 overflow-y-auto bg-[var(--iframe-bg)] p-8">
             <pre
-              className="text-[var(--text-secondary)] whitespace-pre-wrap font-sans leading-relaxed transition-[font-size] duration-150"
+              className="text-[var(--iframe-text)] whitespace-pre-wrap font-sans leading-relaxed transition-[font-size] duration-150"
               style={{ fontSize: `${textFontSize}px` }}
             >
               {getHighlightedTextChunks().map((chunk, i) => (
                 chunk.highlight ? (
-                  <mark 
-                    key={i} 
+                  <mark
+                    key={i}
                     className="relative group cursor-pointer"
-                    style={{ backgroundColor: chunk.highlight.color === 'yellow' ? '#facc15' : chunk.highlight.color, color: '#000' }}
+                    style={{ backgroundColor: chunk.highlight.color === 'yellow' ? 'var(--accent-yellow)' : chunk.highlight.color, color: 'var(--text-primary)' }}
                     onClick={() => removeHighlight(chunk.highlight!.id)}
                     title="Clique para remover"
                   >
@@ -512,23 +642,21 @@ function EmailBody() {
             </pre>
           </div>
         ) : (
-          <div className="flex-1 flex items-center justify-center text-[var(--text-muted)] text-xs">
+          <div className="flex-1 flex items-center justify-center text-app-ink-500 text-xs">
             (Sem conteúdo para exibir)
           </div>
         )}
 
         {/* Selection Context Menu */}
         {menuPos && selectionRange && viewMode === 'text' && (
-          <div 
-            className="fixed z-50 bg-[var(--bg-elevated)] border border-[var(--border-primary)] shadow-xl rounded-lg p-1.5 flex items-center gap-1.5 animate-scaleIn origin-bottom"
+          <div
+            className="fixed z-50 bg-app-card shadow-2xl rounded-full p-1.5 flex items-center gap-1"
             style={{ left: menuPos.x, top: menuPos.y, transform: 'translate(-50%, -100%)' }}
           >
-            <span className="text-[10px] text-[var(--text-muted)] px-1 uppercase tracking-wider font-semibold select-none">Marcar</span>
-            <div className="w-px h-4 bg-[var(--border-primary)] mx-0.5"></div>
             {['#facc15', '#4ade80', '#60a5fa', '#f472b6', '#a78bfa'].map((color) => (
               <button
                 key={color}
-                className="w-5 h-5 rounded-full hover:scale-110 transition-transform"
+                className="w-6 h-6 rounded-full hover:scale-110"
                 style={{ backgroundColor: color }}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -536,43 +664,49 @@ function EmailBody() {
                 }}
               />
             ))}
+            <div className="h-4 w-px bg-app-line mx-1" />
+            <button
+              className="p-1 text-app-ink-500 hover:text-app-ink-text transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50"
+              onClick={() => clearSelection()}
+            >
+              <Warning size={14} />
+            </button>
           </div>
         )}
+      </div>
 
-        {/* Floating zoom control — appears on hover at bottom-right */}
-        {zoom !== 1.0 ? (
-          <div
-            className="absolute bottom-3 right-3 flex items-center gap-0.5 rounded-lg shadow-lg animate-fadeIn"
-            style={{
-              background: 'var(--bg-elevated)',
-              border: '1px solid var(--border-primary)',
-              padding: '3px 4px',
-              zIndex: 40,
-            }}
+      {/* Zoom & Reading Mode Controls */}
+      <div className="px-4 py-2.5 border-t border-app-line bg-app-bg flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-1.5">
+          <button onClick={zoomOut} disabled={zoom <= 0.5} className="p-1.5 rounded hover:bg-app-card text-app-ink-500 hover:text-app-ink-text disabled:opacity-30 transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50" title="Reduzir zoom">
+            <MagnifyingGlassMinus size={15} />
+          </button>
+          <span className="font-mono text-[11px] tabular-nums font-bold text-app-ink-500 w-12 text-center">{zoomPercent}</span>
+          <button onClick={zoomIn} disabled={zoom >= 2.5} className="p-1.5 rounded hover:bg-app-card text-app-ink-500 hover:text-app-ink-text disabled:opacity-30 transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50" title="Aumentar zoom">
+            <MagnifyingGlassPlus size={15} />
+          </button>
+          <button onClick={resetZoom} className="p-1.5 rounded hover:bg-app-card text-app-ink-500 hover:text-app-ink-text ml-1 transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50" title="Resetar zoom">
+            <ArrowsOut size={15} />
+          </button>
+        </div>
+
+        {hasHtml && viewMode === 'html' && (
+          <button
+            onClick={() => setReadingMode((r) => !r)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-bold border transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50 ${readingMode
+              ? 'bg-app-accent/10 border-app-accent/30 text-app-accent'
+              : 'bg-app-card border-app-line text-app-ink-400 hover:text-app-ink-text'
+              }`}
+            title="Adapta cores e fundo do HTML ao tema atual"
           >
-            <button onClick={zoomOut} disabled={zoom <= 0.5} title="Diminuir" className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30 transition-colors cursor-pointer">
-              <ZoomOut size={12} />
-            </button>
-            <span
-              className="text-[10px] font-mono text-[var(--text-secondary)] px-1 cursor-pointer select-none"
-              onClick={resetZoom}
-              title="Clique para resetar"
-            >{zoomPercent}</span>
-            <button onClick={zoomIn} disabled={zoom >= 2.5} title="Aumentar" className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30 transition-colors cursor-pointer">
-              <ZoomIn size={12} />
-            </button>
-            <div className="w-px h-3 bg-[var(--border-primary)] mx-0.5" />
-            <button onClick={resetZoom} title="Resetar zoom" className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer">
-              <RotateCcw size={11} />
-            </button>
-          </div>
-        ) : null}
+            <BookOpen size={13} />
+            Modo leitura
+          </button>
+        )}
       </div>
     </div>
   );
 }
-
-
 
 export default function EmailViewer() {
   const emailDetail = useEmailStore((s) => s.emailDetail);
@@ -582,6 +716,8 @@ export default function EmailViewer() {
   const exportEmailZip = useEmailStore((s) => s.exportEmailZip);
   const { openViewer, closeViewer } = useAttachmentViewer();
   const [isZipping, setIsZipping] = useState(false);
+  const [showMeta, setShowMeta] = useState(false);
+  const [readingMode, setReadingMode] = useState(true);
 
   const handleExportZip = async () => {
     if (!selectedEmailId) return;
@@ -590,52 +726,112 @@ export default function EmailViewer() {
     finally { setIsZipping(false); }
   };
 
-  // Reset preview when email changes
+  const handlePrint = () => {
+    const email = useEmailStore.getState().emailDetail;
+    if (!email) return;
+
+    const bodyContent = email.body_html || email.body_text || '';
+    const isHtml = !!email.body_html;
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.top = '-9999px';
+    iframe.style.left = '-9999px';
+    iframe.style.width = '800px';
+    iframe.style.height = '600px';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentDocument || iframe.contentWindow?.document;
+    if (!doc) { document.body.removeChild(iframe); return; }
+
+    doc.open();
+    doc.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>${email.subject || 'Email'}</title>
+        <style>
+          body { font-family: Arial, sans-serif; font-size: 13px; line-height: 1.6; color: #333; padding: 20px; margin: 0; }
+          img { max-width: 100%; height: auto; }
+          table { border-collapse: collapse; width: 100%; }
+          td, th { padding: 6px 8px; border: 1px solid #ddd; }
+          pre { white-space: pre-wrap; font-family: monospace; }
+          blockquote { border-left: 3px solid #ccc; padding-left: 14px; margin: 10px 0; color: #666; }
+        </style>
+      </head>
+      <body>
+        <h2 style="margin-bottom: 8px;">${email.subject || '(Sem assunto)'}</h2>
+        <p style="color: #666; margin-bottom: 16px; font-size: 12px;">
+          <strong>De:</strong> ${email.sender || ''}<br>
+          <strong>Para:</strong> ${email.recipients?.join(', ') || ''}<br>
+          <strong>Data:</strong> ${email.date_ts ? new Date(email.date_ts * 1000).toLocaleString('pt-BR') : ''}
+        </p>
+        <hr style="margin-bottom: 16px;">
+        ${isHtml ? bodyContent : '<pre>' + bodyContent + '</pre>'}
+      </body>
+      </html>
+    `);
+    doc.close();
+
+    iframe.onload = () => {
+      iframe.contentWindow?.print();
+      setTimeout(() => document.body.removeChild(iframe), 1000);
+    };
+  };
+
   useEffect(() => {
     closeViewer();
   }, [selectedEmailId]);
 
   if (isLoadingDetail) {
     return (
-      <div className="h-full flex flex-col bg-[var(--bg-primary)]">
-        <div className="p-5 space-y-3">
+      <section className="h-full w-full flex flex-col bg-app-panel">
+        <div className="p-6 space-y-3">
           <div className="skeleton h-5 w-3/4" />
           <div className="skeleton h-3 w-48" />
           <div className="skeleton h-3 w-56" />
           <div className="skeleton h-3 w-32" />
         </div>
-        <div className="flex-1 p-5">
+        <div className="flex-1 p-6">
           <div className="skeleton h-4 w-full mb-2" />
           <div className="skeleton h-4 w-full mb-2" />
           <div className="skeleton h-4 w-5/6 mb-2" />
           <div className="skeleton h-4 w-3/4" />
         </div>
-      </div>
+      </section>
     );
   }
 
   if (!emailDetail) {
     return (
-      <div className="h-full flex items-center justify-center bg-[var(--bg-primary)]">
-        <div className="text-center">
-          <div className="text-4xl mb-3 opacity-20">✉️</div>
-          <p className="text-[var(--text-muted)] text-sm">Selecione um email para visualizar</p>
+      <section className="h-full w-full flex flex-col bg-app-panel">
+        <div className="flex-1 flex flex-col items-center justify-center text-app-ink-500 px-8">
+          <p className="text-[14px] font-medium text-app-ink-300 mb-1">Nenhuma mensagem selecionada</p>
+          <p className="text-[12px] text-app-ink-500 text-center">
+            Escolha um e-mail na lista ao lado ou use <kbd className="kbd">J</kbd> / <kbd className="kbd">K</kbd> para navegar.
+          </p>
         </div>
-      </div>
+      </section>
     );
   }
 
   return (
-    <div className="h-full flex flex-col bg-[var(--bg-primary)] overflow-hidden">
+    <section className="h-full w-full flex flex-col bg-app-panel overflow-hidden">
       <EmailHeader
         onExportPdf={exportSelectedPdf}
         onExportZip={handleExportZip}
+        onPrint={handlePrint}
+        onToggleMeta={() => setShowMeta((v) => !v)}
+        readingMode={readingMode}
+        setReadingMode={setReadingMode}
+        showMeta={showMeta}
         isZipping={isZipping}
         hasAttachments={(emailDetail?.attachments?.length ?? 0) > 0}
       />
-      <AttachmentBar onPreview={openViewer} />
+      <EmailMetaDrawer isOpen={showMeta} />
+      <AttachmentBar onPreview={(att, list) => openViewer(att, list)} />
       <EmailBody />
       <AttachmentViewerModal />
-    </div>
+    </section>
   );
 }

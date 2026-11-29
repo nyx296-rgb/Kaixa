@@ -50,6 +50,11 @@ class AsyncLRUCache:
             _, evicted = self.cache.popitem(last=False)
             self._current_bytes -= self._estimate_size(evicted)
 
+    def remove(self, key):
+        """Drops an entry so the next read hits the database again."""
+        if key in self.cache:
+            self._current_bytes -= self._estimate_size(self.cache.pop(key))
+
 EMAIL_CACHE = AsyncLRUCache(100, max_bytes=100 * 1024 * 1024)  # 100MB max
 
 DB_PATH = os.getenv("SQLITE_DB_PATH", "mailexplorer.db")
@@ -103,6 +108,33 @@ async def initialize_db():
             await conn.commit()
         except Exception:
             pass  # Column already exists
+
+        # Migrate: add is_archived column to emails if not exists
+        try:
+            await conn.execute("ALTER TABLE emails ADD COLUMN is_archived INTEGER DEFAULT 0")
+            await conn.commit()
+        except Exception:
+            pass  # Column already exists
+
+        # Migrate: add is_deleted column to emails if not exists
+        try:
+            await conn.execute("ALTER TABLE emails ADD COLUMN is_deleted INTEGER DEFAULT 0")
+            await conn.commit()
+        except Exception:
+            pass  # Column already exists
+
+        # Migrate: lightweight index columns (on-demand body loading for mbox)
+        for migration in (
+            "ALTER TABLE emails ADD COLUMN body_offset INTEGER",
+            "ALTER TABLE emails ADD COLUMN body_full INTEGER DEFAULT 0",
+            "ALTER TABLE jobs ADD COLUMN next_offset INTEGER DEFAULT 0",
+            "ALTER TABLE jobs ADD COLUMN bytes_done INTEGER DEFAULT 0",
+        ):
+            try:
+                await conn.execute(migration)
+                await conn.commit()
+            except Exception:
+                pass  # Column already exists
 
         await conn.commit()
     print(f"Database initialized at: {os.path.abspath(DB_PATH)}")
@@ -187,29 +219,28 @@ async def update_job(
     total_msgs: Optional[int] = None,
     error_msg: Optional[str] = None,
     current_folder: Optional[str] = None,
+    next_offset: Optional[int] = None,
+    bytes_done: Optional[int] = None,
 ):
+    fields = [
+        "status = ?", "progress = ?", "indexed_msgs = ?",
+        "current_folder = ?", "error_msg = ?", "updated_at = ?",
+    ]
+    values: List[Any] = [status, progress, indexed_msgs, current_folder, error_msg, int(time.time())]
+
+    if total_msgs is not None:
+        fields.append("total_msgs = ?")
+        values.append(total_msgs)
+    if next_offset is not None:
+        fields.append("next_offset = ?")
+        values.append(next_offset)
+    if bytes_done is not None:
+        fields.append("bytes_done = ?")
+        values.append(bytes_done)
+
+    values.append(job_id)
     async with aiosqlite.connect(DB_PATH) as conn:
-        now = int(time.time())
-        if total_msgs is not None:
-            await conn.execute(
-                """
-                UPDATE jobs 
-                SET status = ?, progress = ?, indexed_msgs = ?, total_msgs = ?,
-                    current_folder = ?, error_msg = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (status, progress, indexed_msgs, total_msgs, current_folder, error_msg, now, job_id)
-            )
-        else:
-            await conn.execute(
-                """
-                UPDATE jobs 
-                SET status = ?, progress = ?, indexed_msgs = ?,
-                    current_folder = ?, error_msg = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (status, progress, indexed_msgs, current_folder, error_msg, now, job_id)
-            )
+        await conn.execute(f"UPDATE jobs SET {', '.join(fields)} WHERE id = ?", values)
         await conn.commit()
 
 async def get_job(job_id: str) -> Optional[Dict[str, Any]]:
@@ -258,6 +289,9 @@ async def insert_email_batch(emails: List[Dict[str, Any]]):
     for email in emails:
         if email.get("body_html") and isinstance(email["body_html"], str):
             email["body_html"] = zlib.compress(email["body_html"].encode("utf-8"))
+        # Parsers that store the whole body must say so; the default is "complete body".
+        email.setdefault("body_offset", None)
+        email.setdefault("body_full", 1)
 
     async with aiosqlite.connect(DB_PATH) as conn:
         # Insert main emails
@@ -265,10 +299,12 @@ async def insert_email_batch(emails: List[Dict[str, Any]]):
             """
             INSERT OR REPLACE INTO emails (
                 id, mailbox_id, folder_path, subject, sender, recipients, cc, bcc, 
-                date_ts, body_text, body_html, is_read, importance, has_attach, raw_offset, raw_size, parse_error
+                date_ts, body_text, body_html, is_read, importance, has_attach, raw_offset, raw_size, parse_error,
+                body_offset, body_full
             ) VALUES (
                 :id, :mailbox_id, :folder_path, :subject, :sender, :recipients, :cc, :bcc, 
-                :date_ts, :body_text, :body_html, :is_read, :importance, :has_attach, :raw_offset, :raw_size, :parse_error
+                :date_ts, :body_text, :body_html, :is_read, :importance, :has_attach, :raw_offset, :raw_size, :parse_error,
+                :body_offset, :body_full
             )
             """,
             emails
@@ -375,7 +411,7 @@ async def list_emails(
             if tag_id:
                 query_base += " JOIN email_tags et ON e.id = et.email_id "
                 
-            query_base += " WHERE 1=1 "
+            query_base += " WHERE e.is_archived = 0 AND e.is_deleted = 0 "
             
             if mailbox_id != "all":
                 query_base += " AND e.mailbox_id = :mailbox_id"
@@ -517,10 +553,179 @@ async def get_email_detail(email_id: str) -> Optional[Dict[str, Any]]:
             EMAIL_CACHE.put(email_id, email)
             return email
 
+async def update_email_body(email_id: str, body_text: Optional[str], body_html: Optional[str]):
+    """Caches a body loaded on demand from the original file and marks it complete."""
+    compressed = zlib.compress(body_html.encode("utf-8")) if body_html else None
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute(
+            "UPDATE emails SET body_text = ?, body_html = ?, body_full = 1 WHERE id = ?",
+            (body_text, compressed, email_id),
+        )
+        await conn.commit()
+    EMAIL_CACHE.remove(email_id)
+
 async def mark_email_read(email_id: str, is_read: bool = True):
     async with aiosqlite.connect(DB_PATH) as conn:
         await conn.execute("UPDATE emails SET is_read = ? WHERE id = ?", (1 if is_read else 0, email_id))
         await conn.commit()
+
+async def archive_email(email_id: str):
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("UPDATE emails SET is_archived = 1, is_deleted = 0 WHERE id = ?", (email_id,))
+        await conn.commit()
+
+async def trash_email(email_id: str):
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("UPDATE emails SET is_deleted = 1, is_archived = 0 WHERE id = ?", (email_id,))
+        await conn.commit()
+
+async def restore_email(email_id: str):
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("UPDATE emails SET is_archived = 0, is_deleted = 0 WHERE id = ?", (email_id,))
+        await conn.commit()
+
+async def list_archived_emails(
+    mailbox_id: str,
+    limit: int = 50,
+    after_date_ts: Optional[int] = None,
+    after_id: Optional[str] = None,
+    sort: str = "date",
+    order: str = "desc",
+    search: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """List archived emails for a specific mailbox."""
+    return await _list_special_emails(
+        mailbox_id=mailbox_id,
+        filter_col="is_archived",
+        limit=limit,
+        after_date_ts=after_date_ts,
+        after_id=after_id,
+        sort=sort,
+        order=order,
+        search=search,
+    )
+
+async def list_trashed_emails(
+    mailbox_id: str,
+    limit: int = 50,
+    after_date_ts: Optional[int] = None,
+    after_id: Optional[str] = None,
+    sort: str = "date",
+    order: str = "desc",
+    search: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """List trashed emails for a specific mailbox."""
+    return await _list_special_emails(
+        mailbox_id=mailbox_id,
+        filter_col="is_deleted",
+        limit=limit,
+        after_date_ts=after_date_ts,
+        after_id=after_id,
+        sort=sort,
+        order=order,
+        search=search,
+    )
+
+async def _list_special_emails(
+    mailbox_id: str,
+    filter_col: str,
+    limit: int = 50,
+    after_date_ts: Optional[int] = None,
+    after_id: Optional[str] = None,
+    sort: str = "date",
+    order: str = "desc",
+    search: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """Internal helper to list archived or trashed emails."""
+    async with aiosqlite.connect(DB_PATH) as conn:
+        conn.row_factory = aiosqlite.Row
+        params: Dict[str, Any] = {"mailbox_id": mailbox_id, "limit": limit + 1}
+
+        if search:
+            query_base = f"""
+                SELECT e.id, e.mailbox_id, e.folder_path, e.subject, e.sender, e.recipients, e.cc, e.bcc,
+                       e.date_ts, e.is_read, e.importance, e.has_attach, e.raw_offset, e.raw_size,
+                       bm25(emails_fts) as rank,
+                       SUBSTR(e.body_text, 1, 200) as body_preview
+                FROM emails_fts
+                JOIN emails e ON e.rowid = emails_fts.rowid
+                WHERE emails_fts MATCH :search_match
+                AND e.mailbox_id = :mailbox_id
+                AND e.{filter_col} = 1
+            """
+            params["search_match"] = search
+            order_by = "ORDER BY rank, e.date_ts DESC"
+        else:
+            query_base = f"""
+                SELECT e.id, e.mailbox_id, e.folder_path, e.subject, e.sender, e.recipients, e.cc, e.bcc,
+                       e.date_ts, e.is_read, e.importance, e.has_attach, e.raw_offset, e.raw_size,
+                       SUBSTR(e.body_text, 1, 200) as body_preview
+                FROM emails e
+                WHERE e.mailbox_id = :mailbox_id
+                AND e.{filter_col} = 1
+            """
+            direction = "DESC" if order.lower() == "desc" else "ASC"
+            order_by = f"ORDER BY e.date_ts {direction}, e.id {direction}"
+
+        if after_date_ts is not None and after_id is not None:
+            if order.lower() == "desc":
+                query_base += " AND (e.date_ts < :after_date_ts OR (e.date_ts = :after_date_ts AND e.id < :after_id))"
+            else:
+                query_base += " AND (e.date_ts > :after_date_ts OR (e.date_ts = :after_date_ts AND e.id > :after_id))"
+            params["after_date_ts"] = after_date_ts
+            params["after_id"] = after_id
+
+        query = f"{query_base} {order_by} LIMIT :limit"
+
+        async with conn.execute(query, params) as cursor:
+            rows = await cursor.fetchall()
+            emails = [dict(row) for row in rows]
+
+            if emails:
+                email_ids = [e["id"] for e in emails]
+                placeholders = ",".join(["?"] * len(email_ids))
+                tags_query = f"""
+                    SELECT et.email_id, t.id, t.name, t.color
+                    FROM email_tags et
+                    JOIN tags t ON et.tag_id = t.id
+                    WHERE et.email_id IN ({placeholders})
+                """
+                async with conn.execute(tags_query, email_ids) as t_cursor:
+                    t_rows = await t_cursor.fetchall()
+                    tags_by_email = collections.defaultdict(list)
+                    for tr in t_rows:
+                        tags_by_email[tr["email_id"]].append({
+                            "id": tr["id"],
+                            "name": tr["name"],
+                            "color": tr["color"]
+                        })
+
+                for email in emails:
+                    email["tags"] = tags_by_email.get(email["id"], [])
+
+            for email in emails:
+                if "tags" not in email:
+                    email["tags"] = []
+                for col in ("recipients", "cc", "bcc"):
+                    if email.get(col):
+                        try:
+                            email[col] = json.loads(email[col])
+                        except Exception:
+                            email[col] = [email[col]]
+                    else:
+                        email[col] = []
+
+            has_next = len(emails) > limit
+            next_cursor = None
+            if has_next:
+                emails.pop()
+                last_email = emails[-1]
+                next_cursor = {
+                    "after_date_ts": last_email["date_ts"],
+                    "after_id": last_email["id"]
+                }
+
+            return emails, next_cursor
 
 # --- Error Logging ---
 
@@ -624,16 +829,16 @@ async def remove_tag(email_id: str, tag_id: str):
 
 # --- Auth Operations ---
 
-async def create_user(id: str, username: str, password_hash: str, role: str = "beta", expires_at: Optional[int] = None):
+async def create_user(id: str, username: str, password_hash: str, role: str = "beta", expires_at: Optional[int] = None, group_id: Optional[str] = None):
     async with aiosqlite.connect(DB_PATH) as conn:
         now = int(time.time())
         try:
             await conn.execute(
-                "INSERT INTO users (id, username, password_hash, role, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (id, username, password_hash, role, now, expires_at)
+                "INSERT INTO users (id, username, password_hash, role, created_at, expires_at, group_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (id, username, password_hash, role, now, expires_at, group_id)
             )
             await conn.commit()
-            return {"id": id, "username": username, "role": role, "created_at": now, "expires_at": expires_at}
+            return {"id": id, "username": username, "role": role, "created_at": now, "expires_at": expires_at, "group_id": group_id}
         except sqlite3.IntegrityError:
             return None
 
@@ -654,11 +859,11 @@ async def get_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
 async def list_all_users() -> List[Dict[str, Any]]:
     async with aiosqlite.connect(DB_PATH) as conn:
         conn.row_factory = aiosqlite.Row
-        async with conn.execute("SELECT id, username, role, created_at, expires_at FROM users ORDER BY created_at DESC") as cursor:
+        async with conn.execute("SELECT id, username, role, created_at, expires_at, group_id FROM users ORDER BY created_at DESC") as cursor:
             rows = await cursor.fetchall()
             return [dict(row) for row in rows]
 
-async def update_user(user_id: str, expires_at: Optional[int] = None, role: Optional[str] = None) -> bool:
+async def update_user(user_id: str, expires_at: Optional[int] = None, role: Optional[str] = None, group_id: Optional[str] = None) -> bool:
     async with aiosqlite.connect(DB_PATH) as conn:
         fields = []
         params = []
@@ -668,6 +873,9 @@ async def update_user(user_id: str, expires_at: Optional[int] = None, role: Opti
         if role is not None:
             fields.append("role = ?")
             params.append(role)
+        if group_id is not None:
+            fields.append("group_id = ?")
+            params.append(group_id)
         if not fields:
             return False
         params.append(user_id)
@@ -738,3 +946,40 @@ async def get_unread_count(user_id: str) -> int:
         ) as cursor:
             row = await cursor.fetchone()
             return row[0] if row else 0
+
+# --- Group Operations ---
+
+async def create_group(id: str, name: str, description: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    async with aiosqlite.connect(DB_PATH) as conn:
+        now = int(time.time())
+        try:
+            await conn.execute(
+                "INSERT INTO groups (id, name, description, created_at) VALUES (?, ?, ?, ?)",
+                (id, name, description, now)
+            )
+            await conn.commit()
+            return {"id": id, "name": name, "description": description, "created_at": now}
+        except sqlite3.IntegrityError:
+            return None
+
+async def get_groups() -> List[Dict[str, Any]]:
+    async with aiosqlite.connect(DB_PATH) as conn:
+        conn.row_factory = aiosqlite.Row
+        async with conn.execute("SELECT id, name, description, created_at FROM groups ORDER BY name ASC") as cursor:
+            rows = await cursor.fetchall()
+            return [dict(row) for row in rows]
+
+async def assign_user_to_group(user_id: str, group_id: Optional[str]) -> bool:
+    """Assign a user to a group (null = shared/legacy). Returns True on success."""
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("UPDATE users SET group_id = ? WHERE id = ?", (group_id, user_id))
+        await conn.commit()
+        return True
+
+async def get_user_group(user_id: str) -> Optional[str]:
+    """Returns the group_id of a user, or null if no group assigned."""
+    async with aiosqlite.connect(DB_PATH) as conn:
+        conn.row_factory = aiosqlite.Row
+        async with conn.execute("SELECT group_id FROM users WHERE id = ?", (user_id,)) as cursor:
+            row = await cursor.fetchone()
+            return row["group_id"] if row else None

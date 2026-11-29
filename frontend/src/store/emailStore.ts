@@ -42,6 +42,7 @@ interface EmailStore {
   detectedFilePath: string | null;
   needsFormatSelection: boolean;
   selectedMailboxId: string | null;
+  mainView: 'mail' | 'import';
 
   // ── Parse Errors ──
   parseErrors: any[];
@@ -54,6 +55,13 @@ interface EmailStore {
   // ── Tags ──
   tags: Tag[];
   selectedTagFilter: string | null;
+
+  // ── View Mode (archive/trash) ──
+  viewMode: 'normal' | 'archived' | 'trash';
+
+  // ── Mobile State ──
+  mobilePanelView: 'list' | 'viewer';
+  isSidebarOpen: boolean;
 
   // ── Actions ──
   loadMailboxes: () => Promise<void>;
@@ -75,6 +83,7 @@ interface EmailStore {
   setShowImportModal: (show: boolean) => void;
   setShowManagerModal: (show: boolean) => void;
   setShowTagManagerModal: (show: boolean) => void;
+  setMainView: (view: 'mail' | 'import') => void;
   setJobProgress: (progress: JobProgress | null) => void;
   setDetectedFormat: (format: string | null, filePath?: string | null) => void;
   openMailboxWithFormat: (filePath: string, format: string) => Promise<void>;
@@ -92,6 +101,17 @@ interface EmailStore {
   loadTags: () => Promise<void>;
   setSelectedTagFilter: (tagId: string | null) => void;
   updateEmailTags: (emailId: string, tags: Tag[]) => void;
+  setViewMode: (mode: 'normal' | 'archived' | 'trash') => void;
+  archiveEmail: (emailId: string) => Promise<void>;
+  trashEmail: (emailId: string) => Promise<void>;
+  restoreEmail: (emailId: string) => Promise<void>;
+  markEmailRead: (emailId: string, isRead: boolean) => void;
+  selectRangeEmails: (fromId: string, toId: string) => void;
+  
+  setMobilePanelView: (view: 'list' | 'viewer') => void;
+  setSidebarOpen: (isOpen: boolean) => void;
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
 }
 
 export const useEmailStore = create<EmailStore>((set, get) => ({
@@ -121,12 +141,16 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
   detectedFilePath: null,
   needsFormatSelection: false,
   selectedMailboxId: null,
+  mainView: 'mail',
   parseErrors: [],
   showErrorsModal: false,
   sidebarWidth: 240,
   listWidth: 340,
   tags: [],
   selectedTagFilter: null,
+  viewMode: 'normal',
+  mobilePanelView: 'list',
+  isSidebarOpen: false,
 
   // ── Actions ──
 
@@ -182,7 +206,7 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
   },
 
   loadEmails: async (append = false) => {
-    const { activeMailboxId, selectedFolderPath, nextCursor, searchQuery, sortField, sortOrder, selectedTagFilter, activeFilter } = get();
+    const { activeMailboxId, selectedFolderPath, nextCursor, searchQuery, sortField, sortOrder, selectedTagFilter, activeFilter, viewMode } = get();
     
     // If no mailbox is selected and no global filter is active, return
     if (!activeMailboxId && !selectedTagFilter) return;
@@ -191,22 +215,33 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
 
     set({ isLoadingEmails: true });
     try {
-      const result = await api.listEmails(targetMailbox, {
-        folder: selectedFolderPath || undefined,
+      let result;
+      const paginationParams = {
         limit: 50,
         after_date_ts: append ? nextCursor?.after_date_ts : undefined,
         after_id: append ? nextCursor?.after_id : undefined,
         sort: sortField,
         order: sortOrder,
         search: searchQuery || undefined,
-        tag_id: selectedTagFilter || undefined,
-        unread: activeFilter === 'unread' ? true : undefined,
-        has_attach: activeFilter === 'attachments' ? true : undefined,
-      });
+      };
+
+      if (viewMode === 'archived' && activeMailboxId) {
+        result = await api.listArchivedEmails(activeMailboxId, paginationParams);
+      } else if (viewMode === 'trash' && activeMailboxId) {
+        result = await api.listTrashedEmails(activeMailboxId, paginationParams);
+      } else {
+        result = await api.listEmails(targetMailbox, {
+          ...paginationParams,
+          folder: selectedFolderPath || undefined,
+          tag_id: selectedTagFilter || undefined,
+          unread: activeFilter === 'unread' ? true : undefined,
+          has_attach: activeFilter === 'attachments' ? true : undefined,
+        });
+      }
 
       // Client-side filter for "tagged" (has any tag)
       let filteredEmails = result.emails;
-      if (activeFilter === 'tagged' && !selectedTagFilter) {
+      if (activeFilter === 'tagged' && !selectedTagFilter && viewMode === 'normal') {
         filteredEmails = result.emails.filter(e => e.tags && e.tags.length > 0);
       }
 
@@ -336,13 +371,14 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
 
   setShowImportModal: (show: boolean) => {
     if (!show) {
-      set({ showImportModal: false, activeJobId: null, jobProgress: null, needsFormatSelection: false });
+      set({ showImportModal: false, activeJobId: null, jobProgress: null, needsFormatSelection: false, mainView: 'mail' });
     } else {
-      set({ showImportModal: true });
+      set({ showImportModal: true, mainView: 'import' });
     }
   },
   setShowManagerModal: (show: boolean) => set({ showManagerModal: show }),
   setShowTagManagerModal: (show: boolean) => set({ showTagManagerModal: show }),
+  setMainView: (view: 'mail' | 'import') => set({ mainView: view, ...(view === 'import' ? { showImportModal: true } : {}) }),
   setJobProgress: (progress: JobProgress | null) => set({ jobProgress: progress }),
   setDetectedFormat: (format: string | null, filePath?: string | null) => set({ 
     detectedFormat: format, 
@@ -470,6 +506,99 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
       const emails = state.emails.map((e) => (e.id === emailId ? { ...e, tags } : e));
       const emailDetail = state.emailDetail?.id === emailId ? { ...state.emailDetail, tags } : state.emailDetail;
       return { emails, emailDetail };
+    });
+  },
+
+  setViewMode: (mode: 'normal' | 'archived' | 'trash') => {
+    set({
+      viewMode: mode,
+      emails: [],
+      nextCursor: null,
+      selectedEmailId: null,
+      emailDetail: null,
+      selectedEmailIds: new Set(),
+    });
+    get().loadEmails();
+  },
+
+  archiveEmail: async (emailId: string) => {
+    const { activeMailboxId, viewMode } = get();
+    if (!activeMailboxId) return;
+    await api.archiveEmail(activeMailboxId, emailId);
+    // Remove from current list
+    set((s) => ({
+      emails: s.emails.filter((e) => e.id !== emailId),
+      selectedEmailId: s.selectedEmailId === emailId ? null : s.selectedEmailId,
+      emailDetail: s.emailDetail?.id === emailId ? null : s.emailDetail,
+    }));
+  },
+
+  trashEmail: async (emailId: string) => {
+    const { activeMailboxId } = get();
+    if (!activeMailboxId) return;
+    await api.trashEmail(activeMailboxId, emailId);
+    set((s) => ({
+      emails: s.emails.filter((e) => e.id !== emailId),
+      selectedEmailId: s.selectedEmailId === emailId ? null : s.selectedEmailId,
+      emailDetail: s.emailDetail?.id === emailId ? null : s.emailDetail,
+    }));
+  },
+
+  restoreEmail: async (emailId: string) => {
+    const { activeMailboxId } = get();
+    if (!activeMailboxId) return;
+    await api.restoreEmail(activeMailboxId, emailId);
+    set((s) => ({
+      emails: s.emails.filter((e) => e.id !== emailId),
+      selectedEmailId: s.selectedEmailId === emailId ? null : s.selectedEmailId,
+      emailDetail: s.emailDetail?.id === emailId ? null : s.emailDetail,
+    }));
+  },
+
+  markEmailRead: (emailId: string, isRead: boolean) => {
+    set((s) => ({
+      emails: s.emails.map((e) => (e.id === emailId ? { ...e, is_read: isRead } : e)),
+      emailDetail: s.emailDetail?.id === emailId ? { ...s.emailDetail, is_read: isRead } : s.emailDetail,
+    }));
+  },
+
+  selectRangeEmails: (fromId: string, toId: string) => {
+    set((s) => {
+      const idxA = s.emails.findIndex((e) => e.id === fromId);
+      const idxB = s.emails.findIndex((e) => e.id === toId);
+      if (idxA === -1 || idxB === -1) return s;
+      const start = Math.min(idxA, idxB);
+      const end = Math.max(idxA, idxB);
+      const next = new Set(s.selectedEmailIds);
+      for (let i = start; i <= end; i++) {
+        next.add(s.emails[i].id);
+      }
+      return { selectedEmailIds: next };
+    });
+  },
+
+  setMobilePanelView: (view: 'list' | 'viewer') => set({ mobilePanelView: view }),
+  setSidebarOpen: (isOpen: boolean) => set({ isSidebarOpen: isOpen }),
+
+  theme: (() => {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('theme') : null;
+    const initial: 'light' | 'dark' = saved === 'dark' ? 'dark' : 'light';
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', initial);
+    }
+    return initial;
+  })(),
+
+  toggleTheme: () => {
+    set((s) => {
+      const next: 'light' | 'dark' = s.theme === 'dark' ? 'light' : 'dark';
+      if (typeof document !== 'undefined') {
+        document.documentElement.setAttribute('data-theme', next);
+      }
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('theme', next);
+      }
+      return { theme: next };
     });
   },
 }));

@@ -16,7 +16,7 @@ from fastapi import APIRouter, Request, Response, HTTPException, Depends
 from dependencies import require_auth
 
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", os.path.join(os.path.dirname(__file__), "uploads"))
-TUS_MAX_SIZE = 50 * 1024 * 1024 * 1024  # 50 GB
+TUS_MAX_SIZE = 120 * 1024 * 1024 * 1024  # 120 GB
 
 router = APIRouter()
 

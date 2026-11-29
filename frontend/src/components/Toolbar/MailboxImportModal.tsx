@@ -3,9 +3,9 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  X, FolderOpen, Upload, Cloud, Loader2, CheckCircle2,
-  AlertCircle, FileArchive,
-} from 'lucide-react';
+  X, FolderOpen, Upload, Cloud, Spinner, CheckCircle,
+  WarningCircle, FileArchive, HardDrive
+} from '@phosphor-icons/react';
 import { useEmailStore } from '../../store/emailStore';
 import { useJobProgress } from '../../hooks/useJobProgress';
 
@@ -15,11 +15,11 @@ const FORMAT_COLORS: Record<string, string> = {
   mbox: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
   eml: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
   msg: 'text-violet-400 bg-violet-500/10 border-violet-500/20',
-  directory: 'text-slate-400 bg-slate-500/10 border-slate-500/20',
+  directory: 'text-app-ink-500 bg-app-card border-app-line',
 };
 
 function getFormatColor(format: string): string {
-  return FORMAT_COLORS[format] || 'text-slate-400 bg-slate-500/10 border-slate-500/20';
+  return FORMAT_COLORS[format] || 'text-app-ink-500 bg-app-card border-app-line';
 }
 
 export default function MailboxImportModal() {
@@ -64,7 +64,6 @@ export default function MailboxImportModal() {
     setIsSubmitting(true);
     try {
       await openMailboxByPath(pathToOpen);
-      // Save to recent paths on success
       setRecentPaths(prev => {
         const updated = [pathToOpen, ...prev.filter(p => p !== pathToOpen)].slice(0, 5);
         localStorage.setItem('recent_mailboxes', JSON.stringify(updated));
@@ -72,12 +71,8 @@ export default function MailboxImportModal() {
       });
       setSuccessMsg('Arquivo aberto com sucesso!');
       setTimeout(() => {
-        setSuccessMsg('');
-        // check if no background parsing is happening, then close modal
-        if (!useEmailStore.getState().activeJobId) {
-          setShowImportModal(false);
-        }
-      }, 3000);
+        handleDone();
+      }, 1500);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -100,24 +95,20 @@ export default function MailboxImportModal() {
         }
       });
       setSuccessMsg('Upload concluído com sucesso!');
+      // Close modal and return to main view after brief success feedback
       setTimeout(() => {
-        setSuccessMsg('');
-        if (!useEmailStore.getState().activeJobId) {
-          handleDone();
-        }
-      }, 3000);
+        handleDone();
+      }, 1500);
     } catch (err: any) {
       setError(err.message);
     } finally {
       setIsSubmitting(false);
       setUploadProgress(0);
-      // Reset input so the same file can be selected again
       if (e.target) e.target.value = '';
     }
   };
 
   const handleDone = async () => {
-    // Find the most recently added mailbox and activate it
     await loadMailboxes();
     const mbs = useEmailStore.getState().mailboxes;
     if (mbs.length > 0) {
@@ -126,7 +117,6 @@ export default function MailboxImportModal() {
     setShowImportModal(false);
   };
 
-  // Auto close after 3 seconds of inactivity when done
   useEffect(() => {
     if (jobProgress?.status === 'ready') {
       const timeout = setTimeout(() => {
@@ -142,13 +132,16 @@ export default function MailboxImportModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div className="glass rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden">
+      <div className="bg-app-card border border-app-line rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--glass-border)]">
-          <h2 className="text-[14px] font-semibold text-slate-100">Abrir Mailbox</h2>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-app-line">
+          <div className="flex items-center gap-2">
+            <HardDrive size={16} className="text-app-accent" />
+            <h2 className="text-sm font-bold text-app-ink-text">Abrir Mailbox</h2>
+          </div>
           <button
             onClick={() => setShowImportModal(false)}
-            className="p-1 rounded-md hover:bg-white/10 transition-colors text-slate-400 hover:text-slate-200"
+            className="p-1.5 rounded-lg hover:bg-app-hover transition-colors text-app-ink-500 hover:text-app-ink-text"
           >
             <X size={16} />
           </button>
@@ -156,22 +149,19 @@ export default function MailboxImportModal() {
 
         {/* Tab selector */}
         {!isProcessing && !isDone && !isError && (
-          <div className="flex border-b border-[var(--glass-border)]">
+          <div className="flex border-b border-app-line">
             {[
-              { key: 'upload' as const, icon: <Upload size={13} />, label: 'Upload' },
-              { key: 'cloud' as const, icon: <Cloud size={13} />, label: 'Cloud ↗' },
+              { key: 'upload' as const, icon: <Upload size={14} />, label: 'Upload' },
+              { key: 'cloud' as const, icon: <Cloud size={14} />, label: 'Cloud ↗' },
             ].map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => setActiveTab(tab.key)}
-                className={`
-                  flex-1 flex items-center justify-center gap-1.5 py-2.5 text-[12px]
-                  transition-all duration-150 border-b-2
-                  ${activeTab === tab.key
-                    ? 'border-blue-400 text-blue-300 bg-blue-500/5'
-                    : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-white/[0.02]'
-                  }
-                `}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-3 text-xs font-bold transition-all border-b-2 ${
+                  activeTab === tab.key
+                    ? 'border-app-accent text-app-accent bg-app-accent/5'
+                    : 'border-transparent text-app-ink-500 hover:text-app-ink-400 hover:bg-app-hover'
+                }`}
               >
                 {tab.icon} {tab.label}
               </button>
@@ -181,18 +171,18 @@ export default function MailboxImportModal() {
 
         {/* Content */}
         <div className="px-5 py-5">
-          {/* ── Processing state ── */}
+          {/* Processing state */}
           {(isProcessing || isDone || isError) && !needsFormatSelection ? (
             <div className="text-center py-4 animate-fadeIn">
               {isProcessing && (
                 <>
-                  <Loader2 size={32} className="mx-auto mb-3 text-blue-400 animate-spin" />
-                  <p className="text-sm text-slate-200 font-medium mb-1">
+                  <Spinner size={32} className="mx-auto mb-3 text-app-accent animate-spin" />
+                  <p className="text-sm text-app-ink-text font-medium mb-1">
                     {jobProgress?.status === 'parsing' ? 'Indexando emails...' : 'Analisando estrutura...'}
                   </p>
                   {detectedFormat && (
                     <div className="flex items-center justify-center gap-2 mb-2">
-                      <span className="text-[11px] text-slate-400">Formato detectado:</span>
+                      <span className="text-[11px] text-app-ink-500">Formato detectado:</span>
                       <span className={`text-[11px] font-semibold uppercase px-2 py-0.5 rounded border ${getFormatColor(detectedFormat)}`}>
                         {detectedFormat}
                       </span>
@@ -204,7 +194,7 @@ export default function MailboxImportModal() {
                       style={{ width: `${Math.max(jobProgress?.progress || 0, 2)}%` }}
                     />
                   </div>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-app-ink-500">
                     {jobProgress?.indexed?.toLocaleString()} / {jobProgress?.total?.toLocaleString() || '?'} emails indexados
                   </p>
                 </>
@@ -212,9 +202,9 @@ export default function MailboxImportModal() {
 
               {isDone && (
                 <>
-                  <CheckCircle2 size={32} className="mx-auto mb-3 text-emerald-400" />
-                  <p className="text-sm text-slate-200 font-medium mb-1">Mailbox pronto!</p>
-                  <p className="text-[11px] text-slate-500 mb-4">
+                  <CheckCircle size={32} className="mx-auto mb-3 text-app-accent" weight="fill" />
+                  <p className="text-sm text-app-ink-text font-medium mb-1">Mailbox pronto!</p>
+                  <p className="text-[11px] text-app-ink-500 mb-4">
                     {jobProgress?.indexed?.toLocaleString()} emails indexados
                   </p>
                   <button onClick={handleDone} className="btn btn-primary">
@@ -225,9 +215,9 @@ export default function MailboxImportModal() {
 
               {isError && (
                 <>
-                  <AlertCircle size={32} className="mx-auto mb-3 text-rose-400" />
-                  <p className="text-sm text-rose-300 font-medium mb-1">Erro ao processar</p>
-                  <p className="text-[11px] text-slate-400 mb-4">{jobProgress?.error || 'Erro desconhecido'}</p>
+                  <WarningCircle size={32} className="mx-auto mb-3 text-app-coral" weight="fill" />
+                  <p className="text-sm text-app-coral font-medium mb-1">Erro ao processar</p>
+                  <p className="text-[11px] text-app-ink-400 mb-4">{jobProgress?.error || 'Erro desconhecido'}</p>
                   <button onClick={() => setShowImportModal(false)} className="btn btn-ghost">
                     Fechar
                   </button>
@@ -235,11 +225,11 @@ export default function MailboxImportModal() {
               )}
             </div>
           ) : needsFormatSelection ? (
-            /* ── Format selection modal ── */
+            /* Format selection modal */
             <div className="text-center py-4 animate-fadeIn">
-              <AlertCircle size={32} className="mx-auto mb-3 text-amber-400" />
-              <p className="text-sm text-slate-200 font-medium mb-1">Formato não reconhecido</p>
-              <p className="text-[11px] text-slate-400 mb-4">
+              <WarningCircle size={32} className="mx-auto mb-3 text-app-amber" weight="fill" />
+              <p className="text-sm text-app-ink-text font-medium mb-1">Formato não reconhecido</p>
+              <p className="text-[11px] text-app-ink-400 mb-4">
                 Selecione o formato do arquivo manualmente:
               </p>
               <div className="flex flex-wrap justify-center gap-2 mb-4">
@@ -247,7 +237,7 @@ export default function MailboxImportModal() {
                   <button
                     key={fmt}
                     onClick={() => selectFormatAndStartParsing(fmt)}
-                    className={`px-4 py-2 rounded-lg border text-[12px] font-medium transition-all hover:scale-105 ${getFormatColor(fmt)}`}
+                    className={`px-4 py-2 rounded-xl border text-xs font-bold transition-all hover:scale-105 ${getFormatColor(fmt)}`}
                   >
                     {fmt.toUpperCase()}
                   </button>
@@ -265,7 +255,7 @@ export default function MailboxImportModal() {
             </div>
           ) : (
             <>
-              {/* ── Upload tab ── */}
+              {/* Upload tab */}
               {activeTab === 'upload' && (
                 <div className="space-y-3 animate-fadeIn">
                   <input
@@ -286,43 +276,37 @@ export default function MailboxImportModal() {
                   />
                   {isSubmitting ? (
                     <div className="py-6 text-center animate-fadeIn">
-                      <Loader2 size={28} className="mx-auto mb-3 text-blue-400 animate-spin" />
-                      <p className="text-[13px] text-slate-200 font-medium mb-2">Enviando arquivos...</p>
-                      <div className="progress-bar w-full max-w-xs mx-auto mb-2 bg-slate-700/50">
+                      <Spinner size={28} className="mx-auto mb-3 text-app-accent animate-spin" />
+                      <p className="text-sm text-app-ink-text font-medium mb-2">Enviando arquivos...</p>
+                      <div className="progress-bar w-full max-w-xs mx-auto mb-2">
                         <div
                           className="progress-bar-fill"
                           style={{ width: `${Math.max(uploadProgress, 2)}%` }}
                         />
                       </div>
-                      <p className="text-[11px] text-slate-400">{uploadProgress}% concluído</p>
+                      <p className="text-[11px] text-app-ink-500">{uploadProgress}% concluído</p>
                     </div>
                   ) : (
-                    <div
-                      className="
-                        border-2 border-dashed border-[var(--border-primary)] rounded-xl
-                        py-8 px-4 text-center
-                        transition-all duration-200
-                      "
-                    >
-                      <FileArchive size={28} className="mx-auto mb-2 text-slate-500" />
-                      <p className="text-[12px] text-slate-300 font-medium mb-3">Selecione o que deseja enviar</p>
+                    <div className="border-2 border-dashed border-app-line rounded-xl py-8 px-4 text-center transition-all">
+                      <FileArchive size={28} className="mx-auto mb-2 text-app-ink-500" />
+                      <p className="text-xs text-app-ink-400 font-medium mb-3">Selecione o que deseja enviar</p>
                       
                       <div className="flex items-center justify-center gap-3">
                         <button 
                           onClick={() => fileInputRef.current?.click()}
-                          className="px-4 py-2 text-[12px] font-medium border border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--text-muted)] transition-all cursor-pointer"
+                          className="px-4 py-2 text-xs font-bold border border-app-line text-app-ink-400 hover:text-app-ink-text hover:border-app-accent/50 transition-all rounded-xl"
                         >
                           Arquivo (.pst, .mbox...)
                         </button>
                         <button 
                           onClick={() => folderInputRef.current?.click()}
-                          className="px-4 py-2 text-[12px] font-medium border border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--text-muted)] transition-all cursor-pointer"
+                          className="px-4 py-2 text-xs font-bold border border-app-line text-app-ink-400 hover:text-app-ink-text hover:border-app-accent/50 transition-all rounded-xl"
                         >
                           Pasta de Arquivos
                         </button>
                       </div>
                       
-                      <p className="text-[11px] text-slate-500 mt-4">
+                      <p className="text-[11px] text-app-ink-500 mt-4">
                         Formatos suportados: .pst, .ost, .mbox, .eml, .msg
                       </p>
                     </div>
@@ -330,12 +314,12 @@ export default function MailboxImportModal() {
                 </div>
               )}
 
-              {/* ── Cloud tab ── */}
+              {/* Cloud tab */}
               {activeTab === 'cloud' && (
                 <div className="text-center py-6 animate-fadeIn">
-                  <Cloud size={28} className="mx-auto mb-2 text-slate-500" />
-                  <p className="text-[12px] text-slate-400 font-medium">Em breve</p>
-                  <p className="text-[11px] text-slate-500 mt-1">
+                  <Cloud size={28} className="mx-auto mb-2 text-app-ink-500" />
+                  <p className="text-xs text-app-ink-400 font-medium">Em breve</p>
+                  <p className="text-[11px] text-app-ink-500 mt-1">
                     Integração com Google Drive, OneDrive e Dropbox
                   </p>
                 </div>
@@ -345,15 +329,15 @@ export default function MailboxImportModal() {
 
           {/* Error display */}
           {error && (
-            <div className="mt-3 px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-[12px] animate-fadeIn">
+            <div className="mt-3 px-3 py-2 rounded-xl bg-app-coral/10 border border-app-coral/20 text-app-coral text-xs animate-fadeIn">
               {error}
             </div>
           )}
 
           {/* Success display */}
           {successMsg && (
-            <div className="mt-3 flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[12px] animate-fadeIn">
-              <CheckCircle2 size={14} />
+            <div className="mt-3 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-app-accent/10 border border-app-accent/20 text-app-accent text-xs animate-fadeIn">
+              <CheckCircle size={14} weight="fill" />
               {successMsg}
             </div>
           )}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Tag } from '../lib/api';
-import { X } from 'lucide-react';
+import { X } from '@phosphor-icons/react';
 
 interface TagBadgeProps {
   tag: Tag;
@@ -38,7 +38,7 @@ export default function TagBadge({ tag, onRemove, className = '', large = false 
     <span
       className={`
         inline-flex items-center gap-1 font-medium transition-all duration-100
-        ${large ? 'px-2.5 py-0.5 text-[11px] rounded-md' : 'px-2 py-[2px] text-[10px] rounded-md'}
+        ${large ? 'px-2.5 py-0.5 text-[12px] rounded-md' : 'px-2 py-[2px] text-[11px] rounded-md'}
         ${className}
       `}
       style={{

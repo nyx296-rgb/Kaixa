@@ -11,6 +11,35 @@ from email.header import decode_header
 from email.utils import parsedate_to_datetime
 from typing import Generator, List, Dict, Any, Tuple, Optional
 
+# How much of the body is kept in SQLite when indexing large mailboxes.
+# The rest is loaded from the original file on demand.
+SNIPPET_CHARS = int(os.getenv("BODY_SNIPPET_CHARS", "4000"))
+
+
+def _strip_html(html: str) -> str:
+    """Cheap tag strip used for FTS previews of HTML-only messages."""
+    import re
+    return re.sub(r'<[^>]+>', ' ', html)
+
+
+def _estimate_payload_size(part) -> int:
+    """Estimates the decoded size of a MIME part without decoding it into memory."""
+    payload = part.get_payload(decode=False)
+    if not payload:
+        return 0
+    if isinstance(payload, list):
+        return 0
+    if isinstance(payload, bytes):
+        return len(payload)
+
+    transfer_encoding = str(part.get("content-transfer-encoding") or "").strip().lower()
+    if transfer_encoding == "base64":
+        compact = "".join(payload.split())
+        padding = len(compact) - len(compact.rstrip("="))
+        return max(0, (len(compact) - padding) * 3 // 4)
+    return len(payload.encode("utf-8", errors="ignore"))
+
+
 def safe_decode(raw_bytes: bytes, declared_charset=None) -> str:
     """Decodes bytes to string using declared charset, falling back to chardet and replacement."""
     if not raw_bytes:
@@ -71,8 +100,22 @@ def extract_addresses(header_val: Any) -> List[str]:
     # Simple comma split for multiple addresses
     return [addr.strip() for addr in cleaned.split(",") if addr.strip()]
 
-def parse_email_message(msg: mailbox.Message | Any, mailbox_id: str, folder_path: str, msg_key: int) -> Dict[str, Any]:
-    """Parses a single email message structure into our standardized dictionary format."""
+def parse_email_message(
+    msg: mailbox.Message | Any,
+    mailbox_id: str,
+    folder_path: str,
+    msg_key: int,
+    lazy_body: bool = False,
+    snippet_chars: int = SNIPPET_CHARS,
+    body_offset: Optional[int] = None,
+    raw_size: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Parses a single email message structure into our standardized dictionary format.
+
+    With ``lazy_body=True`` only a bounded snippet of the plain-text body is kept
+    (HTML is discarded) so huge mailboxes do not inflate the database. ``body_full``
+    tells the API whether the stored body is complete or must be read from the file.
+    """
     email_id = str(uuid.uuid4())
     
     # 1. Parse Headers
@@ -109,7 +152,20 @@ def parse_email_message(msg: mailbox.Message | Any, mailbox_id: str, folder_path
     body_text_parts = []
     body_html_parts = []
     attachments = []
-    
+    text_chars = 0
+    body_truncated = False
+
+    def keep_text(text: str):
+        """Accumulates plain text, stopping at the snippet budget when lazy."""
+        nonlocal text_chars, body_truncated
+        if not text:
+            return
+        if lazy_body and text_chars >= snippet_chars:
+            body_truncated = True
+            return
+        body_text_parts.append(text)
+        text_chars += len(text)
+
     # Walk multipart structures
     if msg.is_multipart():
         for part in msg.walk():
@@ -130,14 +186,12 @@ def parse_email_message(msg: mailbox.Message | Any, mailbox_id: str, folder_path
                 is_attachment = True
                 
             if is_attachment:
-                # Attachment metadata
-                att_id = str(uuid.uuid4())
-                payload = part.get_payload(decode=True) or b""
+                # Attachment metadata only — contents are read from the raw file later
                 attachments.append({
-                    "id": att_id,
+                    "id": str(uuid.uuid4()),
                     "filename": filename or f"attachment_{len(attachments)+1}",
                     "mime_type": content_type,
-                    "size": len(payload),
+                    "size": _estimate_payload_size(part),
                     "raw_offset": len(attachments)  # Index within message for later extraction
                 })
             else:
@@ -148,10 +202,16 @@ def parse_email_message(msg: mailbox.Message | Any, mailbox_id: str, folder_path
                     if isinstance(charset, bytes):
                         charset = safe_decode(charset)
                     decoded_text = safe_decode(payload, charset)
-                    if content_type == "text/plain":
-                        body_text_parts.append(decoded_text)
-                    elif content_type == "text/html":
-                        body_html_parts.append(decoded_text)
+                    if content_type == "text/html":
+                        if lazy_body:
+                            # HTML body is never stored for large mailboxes
+                            body_truncated = True
+                            if not body_text_parts:
+                                keep_text(_strip_html(decoded_text))
+                        else:
+                            body_html_parts.append(decoded_text)
+                    else:
+                        keep_text(decoded_text)
     else:
         # Simple non-multipart email
         content_type = str(msg.get_content_type() or "")
@@ -162,19 +222,28 @@ def parse_email_message(msg: mailbox.Message | Any, mailbox_id: str, folder_path
                 charset = safe_decode(charset)
             decoded_text = safe_decode(payload, charset)
             if content_type == "text/html":
-                body_html_parts.append(decoded_text)
+                if lazy_body:
+                    body_truncated = True
+                    keep_text(_strip_html(decoded_text))
+                else:
+                    body_html_parts.append(decoded_text)
             else:
-                body_text_parts.append(decoded_text)
+                keep_text(decoded_text)
 
     body_text = "\n".join(body_text_parts) if body_text_parts else None
-    body_html = "\n".join(body_html_parts) if body_html_parts else None
+    body_html = None if lazy_body else ("\n".join(body_html_parts) if body_html_parts else None)
     
     # Auto-generate body_text from body_html if text is missing
     if not body_text and body_html:
-        # Simple HTML tag strip for search fallback
-        import re
-        body_text = re.sub(r'<[^>]+>', '', body_html)
-        
+        body_text = _strip_html(body_html)
+
+    body_full = 1
+    if lazy_body:
+        if body_text and len(body_text) > snippet_chars:
+            body_text = body_text[:snippet_chars]
+            body_truncated = True
+        body_full = 0 if body_truncated else 1
+
     has_attach = 1 if len(attachments) > 0 else 0
 
     return {
@@ -192,74 +261,186 @@ def parse_email_message(msg: mailbox.Message | Any, mailbox_id: str, folder_path
         "is_read": 0,
         "importance": importance,
         "has_attach": has_attach,
-        "raw_offset": msg_key,  # Used as the message key to locate it in the MBOX
-        "raw_size": len(msg.as_string()) if hasattr(msg, 'as_string') else 0,
+        "raw_offset": msg_key,  # Byte offset (MBOX) or internal index for later retrieval
+        "raw_size": raw_size or 0,
         "parse_error": None,
+        "body_offset": body_offset,
+        "body_full": body_full,
         "attachments": attachments
     }
 
-async def iter_mbox_lazy(file_path: str, mailbox_id: str, batch_size: int = 500) -> Generator[Tuple[List[Dict[str, Any]], List[Dict[str, Any]]], None, None]:
+def _iter_mbox_message_offsets(file_obj, start_offset: int = 0):
+    """Yields (start, stop) byte offsets for each message, mirroring stdlib mbox rules.
+
+    Unlike ``mailbox.mbox().keys()`` this does not build a TOC for the whole file,
+    so memory stays constant on multi-hundred-GB archives.
     """
-    Lazy generator reading MBOX. Yields (emails_batch, errors_batch).
-    Keeps memory footprint low by reading messages by key index.
-    """
+    file_obj.seek(start_offset)
+    start = None
+    last_was_empty = False
+
+    while True:
+        line_pos = file_obj.tell()
+        line = file_obj.readline()
+        if line.startswith(b"From "):
+            if start is not None:
+                # The blank line before the separator belongs to the previous message
+                yield start, (line_pos - 1 if last_was_empty else line_pos)
+            start = line_pos
+            last_was_empty = False
+        elif not line:
+            if start is not None:
+                yield start, line_pos
+            break
+        else:
+            last_was_empty = not line.strip()
+
+
+def _raw_to_message(raw: bytes):
+    """Builds an email.message from raw MBOX bytes, stripping the unix-from line."""
     import email
-    
-    mbox = mailbox.mbox(file_path, factory=email.message_from_binary_file)
-    keys = mbox.keys()
-    total = len(keys)
-    
-    batch = []
-    errors = []
-    
-    for idx, key in enumerate(keys):
-        try:
-            msg = mbox.get(key)
-            parsed = parse_email_message(msg, mailbox_id, "INBOX", key)
-            batch.append(parsed)
-        except Exception as e:
-            import traceback
-            tb = traceback.format_exc()
-            # Capture error details
-            errors.append({
-                "mailbox_id": mailbox_id,
-                "folder_path": "INBOX",
-                "message_index": key,
-                "error_type": "malformed_message",
-                "error_detail": f"{e}\n{tb}",
-                "raw_preview": None # We could read bytes from file, but keep it simple
-            })
-            
-            # Yield partial ghost email
-            ghost_id = str(uuid.uuid4())
-            batch.append({
-                "id": ghost_id,
-                "mailbox_id": mailbox_id,
-                "folder_path": "INBOX",
-                "subject": f"[Parse Error] Message #{key}",
-                "sender": "System",
-                "recipients": json.dumps([]),
-                "cc": json.dumps([]),
-                "bcc": json.dumps([]),
-                "date_ts": int(time.time()),
-                "body_text": f"Error parsing this message: {str(e)}",
-                "body_html": f"<p style='color:red'>Error parsing this message: {str(e)}</p>",
-                "is_read": 0,
-                "importance": "normal",
-                "has_attach": 0,
-                "raw_offset": key,
-                "raw_size": 0,
-                "parse_error": str(e),
-                "attachments": []
-            })
-            
-        if len(batch) >= batch_size:
-            yield batch, errors
-            batch = []
-            errors = []
-            
-    if batch:
-        yield batch, errors
+    import email.policy
+
+    unixfrom = None
+    payload = raw
+    if raw.startswith(b"From "):
+        newline = raw.find(b"\n")
+        if newline == -1:
+            unixfrom, payload = raw.rstrip(b"\r"), b""
+        else:
+            unixfrom, payload = raw[:newline].rstrip(b"\r"), raw[newline + 1:]
+
+    msg = email.message_from_bytes(payload, policy=email.policy.compat32)
+    if unixfrom:
+        msg.set_unixfrom(unixfrom.decode("latin-1", errors="replace"))
+    return msg
+
+
+def read_mbox_slice(file_path: str, offset: int, size: int) -> bytes:
+    """Reads exactly one raw message from the MBOX without scanning the archive."""
+    if not size or size <= 0 or offset is None:
+        return b""
+    with open(file_path, "rb") as f:
+        return os.pread(f.fileno(), size, offset)
+
+
+def load_mbox_message_details(file_path: str, offset: int, size: int) -> Dict[str, Any]:
+    """Loads the complete body of a message straight from its byte offset."""
+    raw = read_mbox_slice(file_path, offset, size)
+    if not raw:
+        return {"body_text": None, "body_html": None}
+
+    msg = _raw_to_message(raw)
+    parsed = parse_email_message(msg, "", "INBOX", offset, lazy_body=False)
+    return {"body_text": parsed.get("body_text"), "body_html": parsed.get("body_html")}
+
+
+def read_mbox_attachment_bytes(file_path: str, offset: int, size: int, att_index: int) -> bytes:
+    """Extracts one attachment from the raw message slice referenced by offset/raw_size."""
+    raw = read_mbox_slice(file_path, offset, size)
+    if not raw:
+        return b""
+
+    msg = _raw_to_message(raw)
+    current_index = 0
+    for part in msg.walk():
+        disposition = str(part.get("content-disposition", "") or "")
+        if "attachment" in disposition or part.get_filename():
+            if current_index == att_index:
+                return part.get_payload(decode=True) or b""
+            current_index += 1
+    return b""
+
+
+def iter_mbox_streaming(
+    file_path: str,
+    mailbox_id: str,
+    batch_size: int = 500,
+    start_offset: int = 0,
+) -> Generator[Tuple[List[Dict[str, Any]], List[Dict[str, Any]], int, bool], None, None]:
+    """Streams an MBOX by byte offset.
+
+    Yields ``(emails_batch, errors_batch, next_offset, done)`` where ``next_offset``
+    is a safe resume point (start of the next message) and ``done`` says whether the
+    archive was fully scanned. Message ids are derived from the offset, so replaying
+    a range is idempotent (INSERT OR REPLACE).
+    """
+    batch: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    next_offset = start_offset
+
+    with open(file_path, "rb") as f:
+        fd = f.fileno()
+        for start, stop in _iter_mbox_message_offsets(f, start_offset):
+            try:
+                raw = os.pread(fd, stop - start, start)
+                batch.append(_parse_mbox_raw_message(raw, mailbox_id, start, stop))
+            except Exception as e:
+                import traceback
+                errors.append({
+                    "mailbox_id": mailbox_id,
+                    "folder_path": "INBOX",
+                    "message_index": start,
+                    "error_type": "malformed_message",
+                    "error_detail": f"{e}\n{traceback.format_exc()}",
+                    "raw_preview": None,
+                })
+                # Keep a placeholder so the message count stays honest
+                ghost_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"mailexplorer:{mailbox_id}:{start}"))
+                batch.append({
+                    "id": ghost_id,
+                    "mailbox_id": mailbox_id,
+                    "folder_path": "INBOX",
+                    "subject": f"[Parse Error] Offset #{start}",
+                    "sender": "System",
+                    "recipients": json.dumps([]),
+                    "cc": json.dumps([]),
+                    "bcc": json.dumps([]),
+                    "date_ts": int(time.time()),
+                    "body_text": f"Error parsing this message: {str(e)}",
+                    "body_html": f"<p style='color:red'>Error parsing this message: {str(e)}</p>",
+                    "is_read": 0,
+                    "importance": "normal",
+                    "has_attach": 0,
+                    "raw_offset": start,
+                    "raw_size": stop - start,
+                    "parse_error": str(e),
+                    "body_offset": start,
+                    "body_full": 1,
+                    "attachments": [],
+                })
+
+            next_offset = stop
+            if len(batch) >= batch_size:
+                yield batch, errors, next_offset, False
+                batch, errors = [], []
+
+    yield batch, errors, next_offset, True
+
+
+def _parse_mbox_raw_message(raw: bytes, mailbox_id: str, start: int, stop: int) -> Dict[str, Any]:
+    """Parses one raw MBOX message into the lightweight index representation."""
+    msg = _raw_to_message(raw)
+    email_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"mailexplorer:{mailbox_id}:{start}"))
+
+    parsed = parse_email_message(
+        msg,
+        mailbox_id,
+        "INBOX",
+        start,
+        lazy_body=True,
+        body_offset=start,
+        raw_size=stop - start,
+    )
+    parsed["id"] = email_id
+
+    # Stable attachment ids keep re-scans idempotent
+    for index, attachment in enumerate(parsed.get("attachments", [])):
+        attachment["id"] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{email_id}:att:{index}"))
+        attachment["email_id"] = email_id
+
+    return parsed
+
 
 async def parse_single_eml(file_path: str, mailbox_id: str) -> Dict[str, Any]:
     """Parses a single EML file into our database model."""
@@ -269,6 +450,6 @@ async def parse_single_eml(file_path: str, mailbox_id: str) -> Dict[str, Any]:
         msg_bytes = f.read()
         
     msg = email.message_from_bytes(msg_bytes, policy=email.policy.compat32)
-    parsed = parse_email_message(msg, mailbox_id, "INBOX", 0)
+    parsed = parse_email_message(msg, mailbox_id, "INBOX", 0, raw_size=len(msg_bytes))
     parsed["raw_size"] = len(msg_bytes)
     return parsed

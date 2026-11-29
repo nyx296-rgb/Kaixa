@@ -3,27 +3,23 @@ import React, { useRef, useState, useEffect } from 'react';
 import { Attachment } from '../../hooks/useAttachmentViewer';
 import api from '../../lib/api';
 import { useZoom } from '../../hooks/useZoom';
-import ZoomBar from '../ZoomBar';
-import { Loader2 } from 'lucide-react';
+// removed
+import { Spinner } from '@phosphor-icons/react';
 import logger from '../../lib/logger';
+import { UseZoomReturn } from '../../hooks/useZoom';
 
 interface Props {
   attachment: Attachment;
+  zoomControls: UseZoomReturn;
 }
 
-const ImageViewer: React.FC<Props> = ({ attachment }) => {
+const ImageViewer: React.FC<Props> = ({ attachment, zoomControls }) => {
   const { id, filename } = attachment;
   const containerRef = useRef<HTMLDivElement>(null);
   const [imgUrl, setImgUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const { zoom, zoomIn, zoomOut, resetZoom, zoomPercent, setZoom, bindWheel } = useZoom({
-    min: 0.1,
-    max: 5.0,
-    step: 0.2,
-    initial: 1.0,
-    scrollTarget: containerRef,
-  });
+  const { zoom, resetZoom } = zoomControls;
 
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -93,21 +89,12 @@ const ImageViewer: React.FC<Props> = ({ attachment }) => {
       ref={containerRef}
       onMouseDown={handleMouseDown}
       style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
+      {...zoomControls.bindWheel}
     >
-      <div className="absolute top-4 right-4 z-10 bg-slate-900/80 backdrop-blur border border-white/10 rounded p-1 shadow-lg">
-        <ZoomBar
-          zoom={zoom}
-          zoomPercent={zoomPercent}
-          onZoomIn={zoomIn}
-          onZoomOut={zoomOut}
-          onReset={handleReset}
-          onFit={handleFit}
-        />
-      </div>
 
       {loading && (
-        <div className="flex items-center gap-2 text-slate-400 absolute z-0">
-          <Loader2 className="animate-spin" size={20} />
+        <div className="flex items-center gap-2 text-app-ink-400 absolute z-0">
+          <Spinner size={20} />
           Carregando imagem…
         </div>
       )}
@@ -117,7 +104,7 @@ const ImageViewer: React.FC<Props> = ({ attachment }) => {
           src={imgUrl}
           alt={filename}
           draggable={false}
-          className="max-w-none transition-transform duration-75 origin-center relative z-0"
+          className="max-w-none origin-center relative z-0"
           style={{
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             maxHeight: zoom <= 1.0 ? '80vh' : 'none',

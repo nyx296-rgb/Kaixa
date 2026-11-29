@@ -15,6 +15,9 @@ export default function ThreePaneLayout({ sidebar, emailList, emailViewer }: Thr
   const listWidth = useEmailStore((s) => s.listWidth);
   const setSidebarWidth = useEmailStore((s) => s.setSidebarWidth);
   const setListWidth = useEmailStore((s) => s.setListWidth);
+  const mobilePanelView = useEmailStore((s) => s.mobilePanelView);
+  const isSidebarOpen = useEmailStore((s) => s.isSidebarOpen);
+  const setSidebarOpen = useEmailStore((s) => s.setSidebarOpen);
 
   const draggingRef = useRef<'sidebar' | 'list' | null>(null);
   const startXRef = useRef(0);
@@ -58,37 +61,58 @@ export default function ThreePaneLayout({ sidebar, emailList, emailViewer }: Thr
   }, [setSidebarWidth, setListWidth]);
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-[var(--bg-primary)]">
+    <div className="flex h-full w-full overflow-hidden bg-app-bg relative">
+      {/* ── Overlay for Mobile/Tablet Sidebar ── */}
+      {isSidebarOpen && (
+        <div 
+          className="fixed inset-0 bg-black/50 z-40 lg:hidden transition-opacity"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       {/* ── Sidebar ── */}
       <div
-        className="flex-shrink-0 h-full overflow-hidden border-r border-[var(--border-primary)]"
+        className={`
+          flex-shrink-0 h-full overflow-hidden border-r border-app-line
+          fixed inset-y-0 left-0 z-50 bg-app-bg transition-transform duration-300 shadow-2xl lg:shadow-none
+          lg:relative lg:translate-x-0 lg:z-auto
+          ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}
+        `}
         style={{ width: `${sidebarWidth}px` }}
       >
         {sidebar}
       </div>
 
-      {/* ── Resize handle: Sidebar ↔ EmailList ── */}
+      {/* ── Resize handle: Sidebar ↔ EmailList (Desktop only) ── */}
       <div
-        className="resize-handle"
+        className="resize-handle hidden lg:block"
         onMouseDown={(e) => handleMouseDown(e, 'sidebar')}
       />
 
       {/* ── Email List ── */}
       <div
-        className="flex-shrink-0 h-full overflow-hidden border-r border-[var(--border-primary)]"
-        style={{ width: `${listWidth}px` }}
+        className={`
+          flex-shrink-0 h-full overflow-hidden border-r border-app-line
+          ${mobilePanelView === 'list' ? 'block w-full md:w-[auto]' : 'hidden md:block'}
+        `}
+        style={{ width: window.innerWidth < 768 && mobilePanelView === 'list' ? '100%' : `${listWidth}px` }}
       >
         {emailList}
       </div>
 
-      {/* ── Resize handle: EmailList ↔ EmailViewer ── */}
+      {/* ── Resize handle: EmailList ↔ EmailViewer (Tablet/Desktop only) ── */}
       <div
-        className="resize-handle"
+        className="resize-handle hidden md:block"
         onMouseDown={(e) => handleMouseDown(e, 'list')}
       />
 
       {/* ── Email Viewer ── */}
-      <div className="flex-1 h-full overflow-hidden min-w-[300px]">
+      <div 
+        className={`
+          flex-1 h-full overflow-hidden min-w-[300px]
+          ${mobilePanelView === 'viewer' ? 'block w-full' : 'hidden md:block'}
+        `}
+      >
         {emailViewer}
       </div>
     </div>

@@ -8,9 +8,13 @@ import asyncio
 import hashlib
 import uuid
 import time
-from typing import Optional
+import shutil
+from typing import Dict, Any, Optional
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone, timedelta
+
+from dotenv import load_dotenv
+load_dotenv()  # Load .env file from project root
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form, Query, Depends
 from fastapi.datastructures import UploadFile as FastAPIUploadFile
@@ -32,7 +36,7 @@ from models import (
     OpenMailboxRequest, OpenMailboxResponse, JobStatusSchema,
     EmailListSchema, EmailDetailSchema, FolderSchema, MailboxSchema,
     HighlightSchema, CreateHighlightRequest,
-    TagSchema, CreateTagRequest, AssignTagRequest,
+    TagSchema, CreateTagRequest, AssignTagRequest, CreateGroupRequest,
     RegisterRequest, LoginRequest, TokenResponse, UserSchema,
     NotificationSchema, CreateNotificationRequest,
     SuperadminLoginRequest, CreateBetaUserRequest, UpdateUserRequest,
@@ -65,7 +69,30 @@ def generate_mailbox_id(file_path: str) -> str:
     """Generates a deterministic mailbox ID from the file path."""
     return hashlib.sha256(file_path.encode()).hexdigest()[:16]
 
-import shutil
+
+async def _register_mailbox(file_path: str, file_name: str, file_size: int,
+                            fmt: str, encoding: Optional[str] = None,
+                            enqueue: bool = True) -> tuple[str, Optional[str]]:
+    """Register a mailbox in the database and optionally enqueue a parse job.
+
+    Returns (mailbox_id, job_id).
+    """
+    mailbox_id = generate_mailbox_id(file_path)
+    await queries.create_or_update_mailbox(
+        id=mailbox_id,
+        name=file_name,
+        file_path=file_path,
+        file_size=file_size,
+        file_format=fmt,
+        encoding=encoding,
+    )
+
+    job_id = None
+    if enqueue and fmt != "unknown":
+        job_id = await job_manager.enqueue_parse(file_path, mailbox_id, fmt)
+
+    return mailbox_id, job_id
+
 
 async def cleanup_background_task():
     """Runs every 24h to clean up mailboxes not accessed in 7 days."""
@@ -106,7 +133,6 @@ async def lifespan(app: FastAPI):
         sa_id = str(uuid.uuid4())
         sa_hash = bcrypt.hashpw(SUPERADMIN_PASSWORD.encode(), bcrypt.gensalt()).decode()
         await queries.create_user(sa_id, "superadmin", sa_hash, role="superadmin")
-        print(f"Superadmin created (login: superadmin / password from SUPERADMIN_PASSWORD env)")
     
     # Start cleanup task
     cleanup_task = asyncio.create_task(cleanup_background_task())
@@ -279,7 +305,7 @@ async def create_beta_user(req: CreateBetaUserRequest, user=Depends(get_current_
         raise HTTPException(400, "Nome de usuário já existe")
     user_id = str(uuid.uuid4())
     password_hash = bcrypt.hashpw(req.password.encode(), bcrypt.gensalt()).decode()
-    new_user = await queries.create_user(user_id, req.username, password_hash, role="beta", expires_at=req.expires_at)
+    new_user = await queries.create_user(user_id, req.username, password_hash, role="beta", expires_at=req.expires_at, group_id=req.group_id)
     if not new_user:
         raise HTTPException(500, "Erro ao criar usuário")
     return UserSchema(**new_user)
@@ -291,7 +317,7 @@ async def update_beta_user(user_id: str, req: UpdateUserRequest, user=Depends(ge
         raise HTTPException(404, "Usuário não encontrado")
     if target["role"] == "superadmin":
         raise HTTPException(400, "Não é possível alterar o superadmin")
-    await queries.update_user(user_id, expires_at=req.expires_at, role=req.role)
+    await queries.update_user(user_id, expires_at=req.expires_at, role=req.role, group_id=req.group_id)
     updated = await queries.get_user_by_id(user_id)
     return UserSchema(**updated)
 
@@ -304,6 +330,32 @@ async def delete_beta_user(user_id: str, user=Depends(get_current_superadmin)):
         raise HTTPException(400, "Não é possível excluir o superadmin")
     await queries.delete_user(user_id)
     return {"status": "deleted"}
+
+
+# ─────────────────────────────────────────────────
+# Group Endpoints (multi-tenancy preparation)
+# ─────────────────────────────────────────────────
+@app.get("/admin/groups")
+async def list_groups(user=Depends(get_current_superadmin)):
+    groups = await queries.get_groups()
+    return groups
+
+@app.post("/admin/groups", response_model=Dict[str, Any])
+async def create_group_endpoint(req: CreateGroupRequest, user=Depends(get_current_superadmin)):
+    group = await queries.create_group(req.id, req.name, req.description)
+    if not group:
+        raise HTTPException(400, "Grupo já existe")
+    return group
+
+@app.post("/admin/users/{user_id}/group")
+async def assign_user_group(user_id: str, group_id: str, user=Depends(get_current_superadmin)):
+    await queries.assign_user_to_group(user_id, group_id if group_id != "null" else None)
+    return {"status": "assigned"}
+
+@app.get("/admin/users/{user_id}/group")
+async def get_user_group_endpoint(user_id: str, user=Depends(get_current_superadmin)):
+    group_id = await queries.get_user_group(user_id)
+    return {"group_id": group_id}
 
 
 # ─────────────────────────────────────────────────
@@ -376,26 +428,21 @@ async def open_mailbox(payload: OpenMailboxRequest, user=Depends(get_current_use
     if not os.path.exists(file_path):
         raise HTTPException(404, "Arquivo não encontrado no caminho informado")
 
+    file_size = os.path.getsize(file_path)
+    file_name = os.path.basename(file_path)
+
     fmt, encoding = detect_format(file_path)
     if fmt == "unknown":
         raise HTTPException(422, "Formato de arquivo não reconhecido")
 
-    mailbox_id = generate_mailbox_id(file_path)
-    file_size = os.path.getsize(file_path)
-    file_name = os.path.basename(file_path)
-
-    # Register mailbox
-    await queries.create_or_update_mailbox(
-        id=mailbox_id,
-        name=file_name,
+    mailbox_id, job_id = await _register_mailbox(
         file_path=file_path,
+        file_name=file_name,
         file_size=file_size,
-        file_format=fmt,
+        fmt=fmt,
         encoding=encoding,
+        enqueue=True,
     )
-
-    # Enqueue parse job
-    job_id = await job_manager.enqueue_parse(file_path, mailbox_id, fmt)
 
     return OpenMailboxResponse(mailbox_id=mailbox_id, job_id=job_id, format=fmt)
 
@@ -421,7 +468,7 @@ async def upload_file(request: Request, files: list[UploadFile] = File(...), use
     total_size = 0
     saved_files = 0
     primary_name = ""
-    MAX_UPLOAD_SIZE = 20 * 1024 * 1024 * 1024  # 20GB - supports large mbox files
+    MAX_UPLOAD_SIZE = 120 * 1024 * 1024 * 1024  # 120GB - supports large mbox files
 
     # MIME type whitelist (magic bytes verified)
     ALLOWED_FORMATS = {"pst", "ost", "mbox", "eml", "msg"}
@@ -467,20 +514,19 @@ async def upload_file(request: Request, files: list[UploadFile] = File(...), use
 
     mailbox_id = generate_mailbox_id(file_path_to_index)
 
-    await queries.create_or_update_mailbox(
-        id=mailbox_id,
-        name=mailbox_name,
+    mailbox_id, job_id = await _register_mailbox(
         file_path=file_path_to_index,
+        file_name=mailbox_name,
         file_size=total_size,
-        file_format=fmt,
+        fmt=fmt,
         encoding=encoding,
+        enqueue=(fmt != "unknown"),
     )
 
     # If format is unknown, return it without starting a job
     if fmt == "unknown":
         return {"mailbox_id": mailbox_id, "job_id": None, "format": fmt, "needs_format": True}
 
-    job_id = await job_manager.enqueue_parse(file_path_to_index, mailbox_id, fmt)
     return {"mailbox_id": mailbox_id, "job_id": job_id, "format": fmt, "needs_format": False}
 
 
@@ -497,7 +543,6 @@ async def list_mailboxes(user=Depends(get_current_user)):
 @app.delete("/mailbox/{mailbox_id}")
 async def delete_mailbox(mailbox_id: str, user=Depends(get_current_user)):
     """Remove a mailbox and its data from the index, plus physical file if uploaded."""
-    import shutil
 
     # Look up file path before deleting DB records
     mailboxes = await queries.get_mailboxes()
@@ -620,6 +665,36 @@ async def list_emails(
 # Email: Detail
 # ─────────────────────────────────────────────────
 
+async def _ensure_full_body(email: dict, mb: Optional[dict]) -> dict:
+    """Loads the complete body from the original file when only a snippet is indexed.
+
+    Large mbox archives keep just a preview in SQLite; the full body is read from
+    the message byte offset and cached back into the database on first open.
+    """
+    if not mb or mb.get("file_format") != "mbox":
+        return email
+    if email.get("body_full") or email.get("body_offset") is None:
+        return email
+
+    size = email.get("raw_size") or 0
+    if size <= 0:
+        return email
+
+    try:
+        from parsers.eml_parser import load_mbox_message_details
+        details = load_mbox_message_details(mb["file_path"], email["body_offset"], size)
+        body_text = details.get("body_text") or email.get("body_text")
+        body_html = details.get("body_html") or ""
+        await queries.update_email_body(email["id"], body_text, body_html)
+        email["body_text"] = body_text
+        email["body_html"] = body_html
+        email["body_full"] = 1
+    except Exception:
+        email.setdefault("body_html", "")
+
+    return email
+
+
 @app.get("/mailbox/{mailbox_id}/email/{email_id}")
 async def get_email(mailbox_id: str, email_id: str, mark_read: bool = True, user=Depends(get_current_user)):
     """Returns full email details including body and attachments."""
@@ -631,12 +706,12 @@ async def get_email(mailbox_id: str, email_id: str, mark_read: bool = True, user
     if mark_read:
         await queries.mark_email_read(email_id, True)
 
+    mailboxes = await queries.get_mailboxes()
+    mb = next((m for m in mailboxes if m["id"] == mailbox_id), None)
+
     # For PST files: if body_html is None, load on-demand from the original file
-    if not email.get("body_html") and email.get("raw_offset") is not None:
-        # Check if the mailbox is PST format
-        mailboxes = await queries.get_mailboxes()
-        mb = next((m for m in mailboxes if m["id"] == mailbox_id), None)
-        if mb and mb.get("file_format") in ("pst", "ost"):
+    if mb and not email.get("body_html") and email.get("raw_offset") is not None:
+        if mb.get("file_format") in ("pst", "ost"):
             try:
                 from parsers.pst_parser import load_pst_message_details
                 details = load_pst_message_details(
@@ -649,7 +724,78 @@ async def get_email(mailbox_id: str, email_id: str, mark_read: bool = True, user
             except Exception:
                 email["body_html"] = "<p style='color:red'>Erro ao carregar corpo do email</p>"
 
+    # For MBOX files: complete the body from the raw message offset
+    email = await _ensure_full_body(email, mb)
+
     return email
+
+
+# ─────────────────────────────────────────────────
+# Email: Archive / Trash / Restore
+# ─────────────────────────────────────────────────
+
+@app.patch("/mailbox/{mailbox_id}/email/{email_id}/archive")
+async def archive_email_endpoint(mailbox_id: str, email_id: str, user=Depends(get_current_user)):
+    """Move an email to the archived state."""
+    email = await queries.get_email_detail(email_id)
+    if not email or email["mailbox_id"] != mailbox_id:
+        raise HTTPException(404, "Email não encontrado")
+    await queries.archive_email(email_id)
+    return {"status": "archived"}
+
+@app.patch("/mailbox/{mailbox_id}/email/{email_id}/trash")
+async def trash_email_endpoint(mailbox_id: str, email_id: str, user=Depends(get_current_user)):
+    """Move an email to the trash state."""
+    email = await queries.get_email_detail(email_id)
+    if not email or email["mailbox_id"] != mailbox_id:
+        raise HTTPException(404, "Email não encontrado")
+    await queries.trash_email(email_id)
+    return {"status": "trashed"}
+
+@app.patch("/mailbox/{mailbox_id}/email/{email_id}/restore")
+async def restore_email_endpoint(mailbox_id: str, email_id: str, user=Depends(get_current_user)):
+    """Restore an email from archive or trash to the normal state."""
+    email = await queries.get_email_detail(email_id)
+    if not email or email["mailbox_id"] != mailbox_id:
+        raise HTTPException(404, "Email não encontrado")
+    await queries.restore_email(email_id)
+    return {"status": "restored"}
+
+@app.get("/mailbox/{mailbox_id}/archived")
+async def list_archived_emails_endpoint(
+    mailbox_id: str,
+    limit: int = Query(default=50, le=200),
+    after_date_ts: Optional[int] = None,
+    after_id: Optional[str] = None,
+    sort: str = "date",
+    order: str = "desc",
+    search: Optional[str] = None,
+    user=Depends(get_current_user),
+):
+    """List archived emails for a mailbox."""
+    emails, next_cursor = await queries.list_archived_emails(
+        mailbox_id=mailbox_id, limit=limit, after_date_ts=after_date_ts,
+        after_id=after_id, sort=sort, order=order, search=search,
+    )
+    return {"emails": emails, "next_cursor": next_cursor}
+
+@app.get("/mailbox/{mailbox_id}/trashed")
+async def list_trashed_emails_endpoint(
+    mailbox_id: str,
+    limit: int = Query(default=50, le=200),
+    after_date_ts: Optional[int] = None,
+    after_id: Optional[str] = None,
+    sort: str = "date",
+    order: str = "desc",
+    search: Optional[str] = None,
+    user=Depends(get_current_user),
+):
+    """List trashed emails for a mailbox."""
+    emails, next_cursor = await queries.list_trashed_emails(
+        mailbox_id=mailbox_id, limit=limit, after_date_ts=after_date_ts,
+        after_id=after_id, sort=sort, order=order, search=search,
+    )
+    return {"emails": emails, "next_cursor": next_cursor}
 
 
 # ─────────────────────────────────────────────────
@@ -663,7 +809,9 @@ async def download_attachment(attachment_id: str, inline: bool = False, user=Dep
     async with aiosqlite.connect(queries.DB_PATH) as conn:
         conn.row_factory = aiosqlite.Row
         async with conn.execute(
-            "SELECT a.*, e.mailbox_id, e.folder_path, e.raw_offset as msg_offset FROM attachments a JOIN emails e ON a.email_id = e.id WHERE a.id = ?",
+            "SELECT a.*, e.mailbox_id, e.folder_path, e.raw_offset as msg_offset, "
+            "e.body_offset as msg_body_offset, e.raw_size as msg_raw_size "
+            "FROM attachments a JOIN emails e ON a.email_id = e.id WHERE a.id = ?",
             (attachment_id,),
         ) as cursor:
             row = await cursor.fetchone()
@@ -690,6 +838,15 @@ async def download_attachment(attachment_id: str, inline: bool = False, user=Dep
         elif mb["file_format"] == "msg":
             from parsers.msg_parser import read_msg_attachment_bytes
             data = read_msg_attachment_bytes(mb["file_path"], att["raw_offset"])
+        elif mb["file_format"] == "mbox" and att.get("msg_body_offset") is not None:
+            # Read only the message slice — never scans the whole archive
+            from parsers.eml_parser import read_mbox_attachment_bytes
+            data = read_mbox_attachment_bytes(
+                mb["file_path"],
+                att["msg_body_offset"],
+                att.get("msg_raw_size") or 0,
+                att["raw_offset"],
+            )
         elif mb["file_format"] in ("eml", "mbox"):
             # For EML/MBOX, re-parse the message to extract the attachment
             import mailbox as mbox_lib
@@ -751,6 +908,10 @@ async def export_email_pdf(email_id: str, user=Depends(get_current_user)):
     if not email:
         raise HTTPException(404, "Email não encontrado")
 
+    mailboxes = await queries.get_mailboxes()
+    mb = next((m for m in mailboxes if m["id"] == email.get("mailbox_id")), None)
+    email = await _ensure_full_body(email, mb)
+
     pdf_bytes = render_email_to_pdf(email)
     filename = f"{email.get('subject', 'email')[:50]}.pdf"
 
@@ -773,7 +934,7 @@ async def export_batch_pdf(mailbox_id: str, email_ids: list[str], user=Depends(g
     for eid in email_ids:
         email = await queries.get_email_detail(eid)
         if email:
-            emails.append(email)
+            emails.append(await _ensure_full_body(email, mb))
 
     if not emails:
         raise HTTPException(404, "Nenhum email encontrado")
@@ -820,6 +981,9 @@ async def export_email_zip(mailbox_id: str, email_id: str, user=Depends(get_curr
     if not mb:
         raise HTTPException(404, "Mailbox não encontrado")
 
+    # Large mbox archives only keep a snippet in SQLite
+    email = await _ensure_full_body(email, mb)
+
     # ── Build a safe filename from the sender ──────────────────────────────
     sender_raw = email.get("sender") or "sem_remetente"
     # Extract display name if present: "Name <email@x.com>" → "Name"
@@ -843,6 +1007,14 @@ async def export_email_zip(mailbox_id: str, email_id: str, user=Depends(get_curr
             elif fmt == "msg":
                 from parsers.msg_parser import read_msg_attachment_bytes
                 return read_msg_attachment_bytes(mb["file_path"], att["raw_offset"])
+            elif fmt == "mbox" and email.get("body_offset") is not None:
+                from parsers.eml_parser import read_mbox_attachment_bytes
+                return read_mbox_attachment_bytes(
+                    mb["file_path"],
+                    email["body_offset"],
+                    email.get("raw_size") or 0,
+                    att["raw_offset"],
+                )
             elif fmt in ("eml", "mbox"):
                 if fmt == "mbox":
                     mbox = mbox_lib.mbox(mb["file_path"])

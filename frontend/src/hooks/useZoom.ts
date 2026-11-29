@@ -11,7 +11,7 @@ interface UseZoomOptions {
   scrollTarget?: RefObject<HTMLElement | null>;
 }
 
-interface UseZoomReturn {
+export interface UseZoomReturn {
   zoom: number;
   zoomIn: () => void;
   zoomOut: () => void;

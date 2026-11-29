@@ -1,6 +1,6 @@
 // components/Toolbar/ParseErrorReportModal.tsx
 import React from 'react';
-import { X, AlertTriangle, FileDown, Bug } from 'lucide-react';
+import { X, Warning, FileArrowDown, Bug, WarningCircle } from '@phosphor-icons/react';
 import { useEmailStore } from '../../store/emailStore';
 
 export default function ParseErrorReportModal() {
@@ -37,16 +37,16 @@ export default function ParseErrorReportModal() {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div className="glass rounded-2xl shadow-2xl w-full max-w-4xl mx-4 overflow-hidden flex flex-col max-h-[85vh]">
+      <div className="bg-app-card border border-app-line rounded-2xl shadow-2xl w-full max-w-4xl mx-4 overflow-hidden flex flex-col max-h-[85vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--glass-border)] bg-rose-500/10">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-app-line bg-app-coral/10">
           <div className="flex items-center gap-2">
-            <Bug size={16} className="text-rose-400" />
-            <h2 className="text-[14px] font-semibold text-rose-100">Relatório de Corrupção e Erros</h2>
+            <WarningCircle size={18} className="text-app-coral" />
+            <h2 className="text-sm font-bold text-app-ink-text">Relatório de Corrupção e Erros</h2>
           </div>
           <button
             onClick={() => setShowErrorsModal(false)}
-            className="p-1 rounded-md hover:bg-white/10 transition-colors text-rose-400 hover:text-rose-200"
+            className="p-1.5 rounded-lg hover:bg-app-hover transition-colors text-app-coral hover:text-app-coral/80"
           >
             <X size={16} />
           </button>
@@ -55,21 +55,21 @@ export default function ParseErrorReportModal() {
         {/* Content */}
         <div className="flex-1 overflow-auto p-5">
           <div className="flex items-center justify-between mb-4">
-            <p className="text-[12px] text-slate-300">
-              Foram encontrados <strong className="text-rose-400">{parseErrors.length}</strong> problemas ao indexar este mailbox.
+            <p className="text-xs text-app-ink-400">
+              Foram encontrados <strong className="text-app-coral">{parseErrors.length}</strong> problemas ao indexar este mailbox.
             </p>
             <button
               onClick={exportCsv}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium text-slate-200 bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold text-app-ink-text bg-app-card hover:bg-app-hover border border-app-line transition-colors"
             >
-              <FileDown size={13} />
+              <FileArrowDown size={13} />
               Exportar CSV
             </button>
           </div>
 
-          <div className="border border-[var(--glass-border)] rounded-xl overflow-hidden">
-            <table className="w-full text-left text-[11px] text-slate-300">
-              <thead className="bg-white/5 text-slate-200">
+          <div className="border border-app-line rounded-xl overflow-hidden">
+            <table className="w-full text-left text-[11px] text-app-ink-400">
+              <thead className="bg-app-hover text-app-ink-300">
                 <tr>
                   <th className="px-3 py-2 font-medium w-[20%]">Pasta</th>
                   <th className="px-3 py-2 font-medium w-[10%]">Índice</th>
@@ -77,21 +77,21 @@ export default function ParseErrorReportModal() {
                   <th className="px-3 py-2 font-medium w-[55%]">Detalhe</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--glass-border)]">
+              <tbody className="divide-y divide-app-line">
                 {parseErrors.map((err, i) => (
-                  <tr key={err.id || i} className="hover:bg-white/[0.02]">
+                  <tr key={err.id || i} className="hover:bg-app-hover/50">
                     <td className="px-3 py-2 truncate max-w-[150px]" title={err.folder_path}>
                       {err.folder_path || '-'}
                     </td>
-                    <td className="px-3 py-2 font-mono text-slate-400">
+                    <td className="px-3 py-2 font-mono text-app-ink-500">
                       {err.message_index ?? '-'}
                     </td>
                     <td className="px-3 py-2">
-                      <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-lg bg-app-coral/10 text-app-coral border border-app-coral/20 whitespace-nowrap font-medium">
                         {err.error_type}
                       </span>
                     </td>
-                    <td className="px-3 py-2 text-slate-400 font-mono text-[10px] break-words whitespace-pre-wrap">
+                    <td className="px-3 py-2 text-app-ink-500 font-mono text-[10px] break-words whitespace-pre-wrap">
                       {err.error_detail}
                     </td>
                   </tr>
@@ -102,7 +102,7 @@ export default function ParseErrorReportModal() {
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end px-5 py-3 border-t border-[var(--glass-border)]">
+        <div className="flex items-center justify-end px-5 py-3 border-t border-app-line">
           <button
             onClick={() => setShowErrorsModal(false)}
             className="btn btn-ghost text-xs"

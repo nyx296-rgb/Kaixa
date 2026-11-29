@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import * as api from '../../lib/api';
-import { UserPlus, Trash2, Clock, X, Loader2, Shield, Users } from 'lucide-react';
+import { UserPlus, Trash, Clock, X, Spinner, Shield, Users } from '@phosphor-icons/react';
 
 function formatDate(ts: number | null): string {
   if (!ts) return 'Sem expiração';
@@ -73,41 +73,27 @@ export default function AdminPanel({ onClose }: { onClose: () => void }) {
   const isExpired = (u: api.BetaUser) => u.expires_at !== null && u.expires_at < Date.now() / 1000;
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 9998,
-      background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      animation: 'fadeIn 0.15s ease',
-    }}>
-      <div style={{
-        width: '100%', maxWidth: 560, maxHeight: '85vh',
-        background: 'var(--bg-secondary)', border: '1px solid var(--border-primary)',
-        borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-lg)',
-        display: 'flex', flexDirection: 'column', overflow: 'hidden',
-        animation: 'scaleIn 0.15s ease',
-      }}>
+    <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/70 backdrop-blur-sm animate-fadeIn">
+      <div className="w-full max-w-[560px] max-h-[85vh] bg-app-panel border border-app-line rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-scaleIn">
         {/* Header */}
-        <div style={{
-          padding: '16px 20px', borderBottom: '1px solid var(--border-primary)',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Shield size={18} style={{ color: 'var(--accent-amber)' }} />
-            <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+        <div className="px-5 py-4 border-b border-app-line flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Shield size={18} className="text-app-amber" weight="fill" />
+            <span className="text-sm font-bold text-app-ink-text">
               Painel Admin
             </span>
           </div>
-          <button onClick={onClose} className="btn-ghost" style={{ padding: 4 }}>
+          <button onClick={onClose} className="p-1.5 rounded-lg text-app-ink-500 hover:bg-app-hover hover:text-app-ink-text transition-colors">
             <X size={16} />
           </button>
         </div>
 
         {/* Content */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
+        <div className="flex-1 overflow-y-auto p-5">
           {/* Create button */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              <Users size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
+          <div className="flex justify-between items-center mb-4">
+            <span className="text-sm text-app-ink-400">
+              <Users size={14} className="inline-block mr-1.5 -mt-0.5" />
               {users.length} beta tester{users.length !== 1 ? 's' : ''}
             </span>
             <button className="btn btn-primary" onClick={() => setShowCreate(!showCreate)}>
@@ -118,59 +104,39 @@ export default function AdminPanel({ onClose }: { onClose: () => void }) {
 
           {/* Create form */}
           {showCreate && (
-            <form onSubmit={handleCreate} style={{
-              padding: 16, marginBottom: 16,
-              background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-primary)',
-            }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
+            <form onSubmit={handleCreate} className="p-4 mb-4 bg-app-tertiary rounded-xl border border-app-line">
+              <div className="grid grid-cols-2 gap-3 mb-3">
                 <div>
-                  <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                    Usuário
-                  </label>
+                  <label className="block text-xs text-app-ink-400 mb-1">Usuário</label>
                   <input
                     value={newUser.username}
                     onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
                     required minLength={3}
-                    style={{
-                      width: '100%', padding: '8px 10px', fontSize: 13,
-                      background: 'var(--bg-primary)', border: '1px solid var(--border-primary)',
-                      borderRadius: 'var(--radius-sm)', color: 'var(--text-primary)', outline: 'none',
-                    }}
+                    className="w-full px-3 py-2 text-sm bg-app-bg border border-app-line rounded-xl text-app-ink-text focus:outline-none focus:border-app-accent"
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                    Senha
-                  </label>
+                  <label className="block text-xs text-app-ink-400 mb-1">Senha</label>
                   <input
                     type="password" value={newUser.password}
                     onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
                     required minLength={6}
-                    style={{
-                      width: '100%', padding: '8px 10px', fontSize: 13,
-                      background: 'var(--bg-primary)', border: '1px solid var(--border-primary)',
-                      borderRadius: 'var(--radius-sm)', color: 'var(--text-primary)', outline: 'none',
-                    }}
+                    className="w-full px-3 py-2 text-sm bg-app-bg border border-app-line rounded-xl text-app-ink-text focus:outline-none focus:border-app-accent"
                   />
                 </div>
               </div>
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                  Expiração (dias)
-                </label>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <div className="mb-3">
+                <label className="block text-xs text-app-ink-400 mb-1">Expiração (dias)</label>
+                <div className="flex gap-2 flex-wrap">
                   {[7, 14, 30, 60, 90, 0].map((d) => (
                     <button
                       key={d} type="button"
                       onClick={() => setNewUser({ ...newUser, expiryDays: d })}
-                      style={{
-                        padding: '5px 12px', fontSize: 12, borderRadius: 'var(--radius-sm)',
-                        border: '1px solid', cursor: 'pointer',
-                        background: newUser.expiryDays === d ? 'var(--accent-blue)' : 'var(--bg-primary)',
-                        borderColor: newUser.expiryDays === d ? 'var(--accent-blue)' : 'var(--border-primary)',
-                        color: newUser.expiryDays === d ? '#fff' : 'var(--text-secondary)',
-                      }}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-xl border transition-all ${
+                        newUser.expiryDays === d
+                          ? 'bg-app-accent border-app-accent text-app-bg'
+                          : 'bg-app-bg border-app-line text-app-ink-400 hover:border-app-accent/50'
+                      }`}
                     >
                       {d === 0 ? 'Sem limite' : `${d}d`}
                     </button>
@@ -178,64 +144,58 @@ export default function AdminPanel({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
               {error && (
-                <div style={{
-                  padding: '8px 10px', marginBottom: 10, fontSize: 12,
-                  color: 'var(--accent-rose)', background: 'rgba(244,63,94,0.1)',
-                  borderRadius: 'var(--radius-sm)',
-                }}>{error}</div>
+                <div className="px-3 py-2 mb-3 text-xs text-app-coral bg-app-coral/10 rounded-xl">
+                  {error}
+                </div>
               )}
-              <button type="submit" disabled={creating} className="btn btn-primary" style={{ width: '100%' }}>
-                {creating ? <Loader2 size={14} className="animate-spin" /> : 'Criar'}
+              <button type="submit" disabled={creating} className="btn btn-primary w-full">
+                {creating ? <Spinner size={14} className="animate-spin" /> : 'Criar'}
               </button>
             </form>
           )}
 
           {/* User list */}
           {loading ? (
-            <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)' }}>
-              <Loader2 size={20} className="animate-spin" />
+            <div className="py-8 text-center text-app-ink-500">
+              <Spinner size={20} className="animate-spin mx-auto" />
             </div>
           ) : users.length === 0 ? (
-            <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+            <div className="py-8 text-center text-app-ink-500 text-sm">
               Nenhum beta tester cadastrado
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="flex flex-col gap-2">
               {users.map((u) => (
-                <div key={u.id} style={{
-                  padding: '12px 14px',
-                  background: isExpired(u) ? 'rgba(244,63,94,0.05)' : 'var(--bg-tertiary)',
-                  border: `1px solid ${isExpired(u) ? 'rgba(244,63,94,0.2)' : 'var(--border-subtle)'}`,
-                  borderRadius: 'var(--radius-sm)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-                }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>
+                <div key={u.id} className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                  isExpired(u) 
+                    ? 'bg-app-coral/5 border-app-coral/20' 
+                    : 'bg-app-tertiary border-app-line'
+                }`}>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-app-ink-text">
                       {u.username}
                       {isExpired(u) && (
-                        <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--accent-rose)' }}>expirado</span>
+                        <span className="ml-2 text-[11px] text-app-coral">expirado</span>
                       )}
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                    <div className="text-[11px] text-app-ink-500 mt-0.5">
                       Criado: {formatDate(u.created_at)} · Expira: {formatDate(u.expires_at)}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                  <div className="flex gap-1 flex-shrink-0">
                     <button
-                      className="btn-ghost"
+                      className="p-1.5 rounded-lg text-app-ink-500 hover:text-app-ink-text hover:bg-app-hover"
                       title="Estender 30 dias"
                       onClick={() => handleExtend(u.id, 30)}
-                      style={{ padding: 5 }}
                     >
-                      <Clock size={13} />
+                      <Clock size={14} />
                     </button>
                     <button
-                      className="btn-ghost"
+                      className="p-1.5 rounded-lg text-app-ink-500 hover:text-app-coral hover:bg-app-hover"
                       title="Excluir"
                       onClick={() => handleDelete(u.id)}
-                      style={{ padding: 5, color: 'var(--accent-rose)' }}
                     >
-                      <Trash2 size={13} />
+                      <Trash size={14} />
                     </button>
                   </div>
                 </div>

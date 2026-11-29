@@ -3,7 +3,7 @@ import ThreePaneLayout from './components/Layout/ThreePaneLayout';
 import Sidebar from './components/Sidebar/Sidebar';
 import EmailList from './components/EmailList/EmailList';
 import EmailViewer from './components/EmailViewer/EmailViewer';
-import MailboxImportModal from './components/Toolbar/MailboxImportModal';
+import ImportPanel from './components/Import/ImportPanel';
 import MailboxManagerModal from './components/Toolbar/MailboxManagerModal';
 import TagManagerModal from './components/Toolbar/TagManagerModal';
 import ParseErrorReportModal from './components/Toolbar/ParseErrorReportModal';
@@ -11,26 +11,23 @@ import LoginPage from './components/Auth/LoginPage';
 import AdminPanel from './components/Auth/AdminPanel';
 import { useEmailStore } from './store/emailStore';
 import { useAuthStore } from './store/authStore';
-import { Keyboard, X } from 'lucide-react';
+import { Keyboard, X } from '@phosphor-icons/react';
 import BetaBanner from './components/Layout/BetaBanner';
 import BugReportModal from './components/Layout/BugReportModal';
 import LGPDBanner from './components/Layout/LGPDBanner';
-import TopBar from './components/Layout/TopBar';
+import Header from './components/Layout/Header';
+import StatusBar from './components/Layout/StatusBar';
 
 export default function App() {
   const { user, isLoading, loadFromStorage, isSuperadmin } = useAuthStore();
-  const [showAdmin, setShowAdmin] = useState(false);
-  const [showShortcuts, setShowShortcuts] = useState(false);
-  const [showBugReport, setShowBugReport] = useState(false);
-  const showImportModal = useEmailStore((s) => s.showImportModal);
-  const setShowImportModal = useEmailStore((s) => s.setShowImportModal);
+  const [modals, setModals] = useState({ admin: false, shortcuts: false, bugReport: false });
+  const mainView = useEmailStore((s) => s.mainView);
+  const setMainView = useEmailStore((s) => s.setMainView);
   const showManagerModal = useEmailStore((s) => s.showManagerModal);
   const showTagManagerModal = useEmailStore((s) => s.showTagManagerModal);
   const emails = useEmailStore((s) => s.emails);
   const selectedEmailId = useEmailStore((s) => s.selectedEmailId);
   const selectEmail = useEmailStore((s) => s.selectEmail);
-
-  // Zoom is managed inside EmailViewer
 
   useEffect(() => {
     loadFromStorage();
@@ -39,6 +36,17 @@ export default function App() {
   // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Ctrl+K / Cmd+K: focus global search (works even inside inputs)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const searchInput = document.getElementById('global-search');
+        if (searchInput) {
+          searchInput.focus();
+          (searchInput as HTMLInputElement).select();
+        }
+        return;
+      }
+
       if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') {
         return;
       }
@@ -67,7 +75,7 @@ export default function App() {
         }
         case 'o': {
           e.preventDefault();
-          setShowImportModal(true);
+          setMainView('import');
           break;
         }
         case 'p': {
@@ -79,12 +87,12 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [emails, selectedEmailId, selectEmail, setShowImportModal]);
+  }, [emails, selectedEmailId, selectEmail, setMainView]);
 
   if (isLoading) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: 'var(--bg-primary)' }}>
-        <div className="skeleton" style={{ width: 200, height: 20 }} />
+      <div className="flex items-center justify-center h-screen bg-app-bg">
+        <div className="skeleton w-[200px] h-5" />
       </div>
     );
   }
@@ -100,51 +108,58 @@ export default function App() {
 
   return (
     <>
-      {!isSuperadmin() && <BetaBanner onReportBug={() => setShowBugReport(true)} />}
+      {!isSuperadmin() && <BetaBanner onReportBug={() => setModals({...modals, bugReport: true})} />}
       <LGPDBanner />
 
       <div className="flex flex-col h-screen overflow-hidden">
-        {/* ── Unified Top Bar: email actions (left) + user controls (right) ── */}
-        <TopBar
-          onShowAdmin={() => setShowAdmin(true)}
-          onShowShortcuts={() => setShowShortcuts(true)}
+        {/* Header */}
+        <Header
+          onShowAdmin={() => setModals({...modals, admin: true})}
+          onShowShortcuts={() => setModals({...modals, shortcuts: true})}
         />
 
-        {/* ── Three-pane layout fills remaining height ── */}
-        <div className="flex-1 overflow-hidden h-full">
-          <ThreePaneLayout
-            sidebar={<Sidebar />}
-            emailList={<EmailList />}
-            emailViewer={<EmailViewer />}
-          />
+        {/* Main content */}
+        <div className="flex-1 min-h-0 overflow-hidden">
+          {mainView === 'import' ? (
+            <ImportPanel />
+          ) : (
+            <ThreePaneLayout
+              sidebar={<Sidebar />}
+              emailList={<EmailList />}
+              emailViewer={<EmailViewer />}
+            />
+          )}
         </div>
+
+        <StatusBar />
       </div>
 
-      {showImportModal && <MailboxImportModal />}
+      {/* Import is rendered as main view */}
       {showManagerModal && <MailboxManagerModal />}
       {showTagManagerModal && <TagManagerModal />}
       <ParseErrorReportModal />
-      {showBugReport && <BugReportModal onClose={() => setShowBugReport(false)} />}
-      {showAdmin && <AdminPanel onClose={() => setShowAdmin(false)} />}
+      {modals.bugReport && <BugReportModal onClose={() => setModals({...modals, bugReport: false})} />}
+      {modals.admin && <AdminPanel onClose={() => setModals({...modals, admin: false})} />}
 
       {/* Shortcuts Modal */}
-      {showShortcuts && (
+      {modals.shortcuts && (
         <div className="attachment-modal-overlay flex items-center justify-center p-4">
-          <div className="bg-[var(--bg-elevated)] border border-[var(--border-primary)] rounded-xl shadow-2xl w-full max-w-md overflow-hidden animate-scaleIn">
-            <div className="px-5 py-4 border-b border-[var(--border-primary)] flex items-center justify-between">
+          <div className="bg-app-bg border border-app-line rounded-md shadow-2xl w-full max-w-md overflow-hidden animate-scaleIn">
+            <div className="px-5 py-4 border-b border-app-line flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Keyboard size={18} className="text-[var(--accent-indigo)]" />
-                <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Atalhos de Teclado</h2>
+                <Keyboard size={18} className="text-app-accent" />
+                <h2 className="text-sm font-semibold text-app-ink-text">Atalhos de teclado</h2>
               </div>
               <button
-                onClick={() => setShowShortcuts(false)}
-                className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors"
+                onClick={() => setModals({...modals, shortcuts: false})}
+                className="p-1 rounded-sm text-app-ink-500 hover:bg-app-hover hover:text-app-ink-text transition-colors"
               >
                 <X size={16} />
               </button>
             </div>
-            <div className="p-5 space-y-4 bg-[var(--bg-primary)]">
+            <div className="p-5 space-y-4 bg-app-bg">
               {[
+                ['Busca global', 'Ctrl + K'],
                 ['Próximo e-mail', 'J'],
                 ['E-mail anterior', 'K'],
                 ['Abrir Mailbox', 'O'],
@@ -154,13 +169,13 @@ export default function App() {
                 ['Zoom 100%', 'Ctrl 0'],
               ].map(([label, key]) => (
                 <div key={key} className="flex items-center justify-between">
-                  <span className="text-[13px] text-[var(--text-secondary)]">{label}</span>
+                  <span className="text-sm text-app-ink-400">{label}</span>
                   <kbd className="kbd">{key}</kbd>
                 </div>
               ))}
             </div>
-            <div className="px-5 py-3 border-t border-[var(--border-primary)] bg-[var(--bg-secondary)] flex justify-end">
-              <button onClick={() => setShowShortcuts(false)} className="btn btn-primary">
+            <div className="px-5 py-3 border-t border-app-line bg-app-panel flex justify-end">
+              <button onClick={() => setModals({...modals, shortcuts: false})} className="btn btn-primary">
                 Entendi
               </button>
             </div>

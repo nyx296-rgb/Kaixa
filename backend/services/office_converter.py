@@ -9,6 +9,11 @@ from typing import Optional
 from html import escape
 from docx.oxml.ns import qn
 
+try:
+    import xlrd
+except ImportError:
+    xlrd = None
+
 
 def convert_docx_to_html(file_content: bytes) -> Optional[str]:
     """Convert DOCX to rich HTML with lists, images, tables, colors, hyperlinks."""
@@ -27,8 +32,8 @@ def convert_docx_to_html(file_content: bytes) -> Optional[str]:
         return '\n'.join(html)
 
     except Exception as e:
-        print(f'DOCX conversion error: {e}')
-        import traceback; traceback.print_exc()
+        import traceback
+        traceback.print_exc()
         return None
 
 
@@ -337,7 +342,6 @@ def convert_pptx_to_html(file_content: bytes) -> Optional[str]:
         return '\n'.join(html)
 
     except Exception as e:
-        print(f'PPTX conversion error: {e}')
         return None
 
 
@@ -378,7 +382,6 @@ def convert_xlsx_to_html(file_content: bytes) -> Optional[str]:
         return '\n'.join(html)
 
     except Exception as e:
-        print(f'XLSX conversion error: {e}')
         return None
 
 
@@ -395,13 +398,94 @@ def _format_xlsx_cell(cell) -> str:
     return escape(str(cell))
 
 
+def convert_xls_to_html(file_content: bytes) -> Optional[str]:
+    """Convert legacy XLS (BIFF) to styled HTML table using xlrd."""
+    if xlrd is None:
+        return None
+
+    try:
+        wb = xlrd.open_workbook(file_contents=file_content)
+        html = ['<div class="xlsx-content">']
+
+        for sheet_idx in range(wb.nsheets):
+            ws = wb.sheet_by_index(sheet_idx)
+            if ws.nrows == 0:
+                continue
+
+            html.append('<div class="sheet">')
+            html.append(f'<h3 class="sheet-title">{escape(ws.name)}</h3>')
+            html.append('<div class="table-wrapper"><table>')
+
+            for row_idx in range(ws.nrows):
+                html.append('<tr>')
+                is_header = row_idx == 0
+                for col_idx in range(ws.ncols):
+                    cell = ws.cell(row_idx, col_idx)
+                    tag = 'th' if is_header else 'td'
+                    val = _format_xls_cell(cell)
+                    html.append(f'<{tag}>{val}</{tag}>')
+                html.append('</tr>')
+
+            html.append('</table></div></div>')
+
+        html.append('</div>')
+        return '\n'.join(html)
+
+    except Exception as e:
+        # Fallback: some .xls files are actually CSVs renamed
+        return _convert_csv_to_html(file_content)
+
+
+def _convert_csv_to_html(file_content: bytes) -> Optional[str]:
+    """Fallback CSV-to-HTML for .xls files that are actually CSV."""
+    try:
+        text = file_content.decode('utf-8', errors='replace')
+        lines = text.strip().splitlines()
+        if not lines:
+            return None
+
+        html = ['<div class="xlsx-content"><div class="sheet">']
+        html.append('<div class="table-wrapper"><table>')
+
+        for row_idx, line in enumerate(lines):
+            html.append('<tr>')
+            cells = line.split(',')
+            tag = 'th' if row_idx == 0 else 'td'
+            for cell in cells:
+                html.append(f'<{tag}>{escape(cell.strip())}</{tag}>')
+            html.append('</tr>')
+
+        html.append('</table></div></div></div>')
+        return '\n'.join(html)
+    except Exception:
+        return None
+
+
+def _format_xls_cell(cell) -> str:
+    """Format an XLS cell value for HTML display."""
+    if cell.ctype == xlrd.XL_CELL_EMPTY:
+        return ''
+    if cell.ctype == xlrd.XL_CELL_BOOLEAN:
+        return '✓' if cell.value else '✗'
+    if cell.ctype == xlrd.XL_CELL_NUMBER:
+        val = cell.value
+        return f'{val:,.2f}' if val != int(val) else f'{int(val):,}'
+    if cell.ctype == xlrd.XL_CELL_DATE:
+        try:
+            date_tuple = xlrd.xldate_as_tuple(cell.value, cell.xf_index)
+            return f'{date_tuple[2]:02d}/{date_tuple[1]:02d}/{date_tuple[0]}'
+        except Exception:
+            return str(cell.value)
+    return escape(str(cell.value))
+
+
 def convert_office_to_html(file_content: bytes, mime_type: str) -> Optional[str]:
     """Convert office document to HTML based on MIME type."""
     converters = {
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document': convert_docx_to_html,
         'application/vnd.openxmlformats-officedocument.presentationml.presentation': convert_pptx_to_html,
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': convert_xlsx_to_html,
-        'application/vnd.ms-excel': convert_xlsx_to_html,
+        'application/vnd.ms-excel': convert_xls_to_html,
         'text/csv': convert_xlsx_to_html,
     }
     converter = converters.get(mime_type)

@@ -93,6 +93,8 @@ export interface Mailbox {
   encoding?: string | null;
   created_at: number;
   last_opened: number;
+  status?: string;
+  email_count?: number;
 }
 
 export interface Highlight {
@@ -112,6 +114,8 @@ export interface JobProgress {
   total: number;
   current_folder?: string | null;
   error?: string;
+  mailbox_id?: string;
+  errors_count?: number;
 }
 
 export interface EmailListResponse {
@@ -204,10 +208,14 @@ async function uploadMailboxTus(
   const tusUrl = `${baseUrl}/upload-tus`;
   const CHUNK_SIZE = 5 * 1024 * 1024; // 5MB chunks
 
+  const authValue = api.defaults.headers.common['Authorization'];
+  const authHeaders: Record<string, string> = authValue ? { Authorization: String(authValue) } : {};
+
   // 1. Create upload
   const createRes = await fetch(tusUrl, {
     method: 'POST',
     headers: {
+      ...authHeaders,
       'Upload-Length': file.size.toString(),
       'Upload-Metadata': `filename ${btoa(file.webkitRelativePath || file.name)}`,
       'Tus-Resumable': '1.0.0',
@@ -224,7 +232,7 @@ async function uploadMailboxTus(
   // 2. Check existing offset (resume support)
   let offset = 0;
   try {
-    const headRes = await fetch(`${tusUrl}/${uploadId}`, { method: 'HEAD' });
+    const headRes = await fetch(`${tusUrl}/${uploadId}`, { method: 'HEAD', headers: authHeaders });
     if (headRes.ok) {
       offset = parseInt(headRes.headers.get('Upload-Offset') || '0', 10);
     }
@@ -238,6 +246,7 @@ async function uploadMailboxTus(
     const patchRes = await fetch(`${tusUrl}/${uploadId}`, {
       method: 'PATCH',
       headers: {
+        ...authHeaders,
         'Content-Type': 'application/offset+octet-stream',
         'Upload-Offset': offset.toString(),
         'Tus-Resumable': '1.0.0',
@@ -248,7 +257,7 @@ async function uploadMailboxTus(
     if (!patchRes.ok) {
       if (patchRes.status === 409) {
         // Offset mismatch — re-read from server
-        const headRes2 = await fetch(`${tusUrl}/${uploadId}`, { method: 'HEAD' });
+        const headRes2 = await fetch(`${tusUrl}/${uploadId}`, { method: 'HEAD', headers: authHeaders });
         offset = parseInt(headRes2.headers.get('Upload-Offset') || '0', 10);
         continue;
       }
@@ -272,7 +281,7 @@ async function uploadMailboxTus(
     await new Promise(r => setTimeout(r, 2000));
     attempts++;
 
-    const statusRes = await fetch(`${tusUrl}/${uploadIdClean}/status`);
+    const statusRes = await fetch(`${tusUrl}/${uploadIdClean}/status`, { headers: authHeaders });
     if (statusRes.ok) {
       const data = await statusRes.json();
       status = data.status;
@@ -436,6 +445,50 @@ export async function assignTagToEmail(emailId: string, tagId: string): Promise<
 
 export async function removeTagFromEmail(emailId: string, tagId: string): Promise<void> {
   await api.delete(`/emails/${emailId}/tags/${tagId}`);
+}
+
+// ── Archive / Trash / Restore ──
+
+export async function archiveEmail(mailboxId: string, emailId: string): Promise<void> {
+  await api.patch(`/mailbox/${mailboxId}/email/${emailId}/archive`);
+}
+
+export async function trashEmail(mailboxId: string, emailId: string): Promise<void> {
+  await api.patch(`/mailbox/${mailboxId}/email/${emailId}/trash`);
+}
+
+export async function restoreEmail(mailboxId: string, emailId: string): Promise<void> {
+  await api.patch(`/mailbox/${mailboxId}/email/${emailId}/restore`);
+}
+
+export async function listArchivedEmails(
+  mailboxId: string,
+  params: {
+    limit?: number;
+    after_date_ts?: number;
+    after_id?: string;
+    sort?: string;
+    order?: string;
+    search?: string;
+  } = {},
+): Promise<EmailListResponse> {
+  const res = await api.get(`/mailbox/${mailboxId}/archived`, { params });
+  return res.data;
+}
+
+export async function listTrashedEmails(
+  mailboxId: string,
+  params: {
+    limit?: number;
+    after_date_ts?: number;
+    after_id?: string;
+    sort?: string;
+    order?: string;
+    search?: string;
+  } = {},
+): Promise<EmailListResponse> {
+  const res = await api.get(`/mailbox/${mailboxId}/trashed`, { params });
+  return res.data;
 }
 
 // ── Auth ──

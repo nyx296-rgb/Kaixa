@@ -1,20 +1,20 @@
-// PDFViewer.tsx
-import React, { useState, useRef, useEffect } from 'react';
+// PDFViewer.tsx — paginação sob demanda com indicador "página X de Y"
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import { Attachment } from '../../hooks/useAttachmentViewer';
 import api, { getAttachmentUrl } from '../../lib/api';
-import { Loader2 } from 'lucide-react';
-import { useZoom } from '../../hooks/useZoom';
-import ZoomBar from '../ZoomBar';
+import { Spinner, CaretLeft, CaretRight } from '@phosphor-icons/react';
+import { UseZoomReturn } from '../../hooks/useZoom';
 import logger from '../../lib/logger';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
 interface Props {
   attachment: Attachment;
+  zoomControls: UseZoomReturn;
 }
 
-const PDFViewer: React.FC<Props> = ({ attachment }) => {
+const PDFViewer: React.FC<Props> = ({ attachment, zoomControls }) => {
   const [numPages, setNumPages] = useState<number>(0);
   const [pageNumber, setPageNumber] = useState<number>(1);
   const [loading, setLoading] = useState<boolean>(true);
@@ -22,127 +22,131 @@ const PDFViewer: React.FC<Props> = ({ attachment }) => {
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const { zoom, zoomIn, zoomOut, resetZoom, zoomPercent } = useZoom({
-    min: 0.5,
-    max: 3.0,
-    step: 0.2,
-    initial: 1.0,
-    scrollTarget: containerRef,
-  });
+  const { zoom, bindWheel } = zoomControls;
 
   useEffect(() => {
     let cancelled = false;
     let objectUrl: string | null = null;
-    
+
     const fetchPdf = async () => {
       try {
         setLoading(true);
         const response = await api.get(`/attachment/${attachment.id}`, { responseType: 'blob' });
         if (cancelled) return;
-        
         objectUrl = URL.createObjectURL(response.data);
         setPdfUrl(objectUrl);
       } catch (err) {
         if (!cancelled) {
           logger.error('PDF fetch error:', err);
-          setError('Falha ao carregar o PDF (Não autorizado ou arquivo inválido)');
+          setError('Falha ao carregar o PDF.');
           setLoading(false);
         }
       }
     };
-    
+
     fetchPdf();
-    
-    return () => { 
-      cancelled = true; 
+    return () => {
+      cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [attachment.id]);
 
   const onDocumentLoadSuccess = ({ numPages }: { numPages: number }) => {
     setNumPages(numPages);
-    setLoading(false);
     setPageNumber(1);
+    setLoading(false);
   };
 
-  const goPrev = () => setPageNumber((p) => Math.max(p - 1, 1));
-  const goNext = () => setPageNumber((p) => Math.min(p + 1, numPages));
+  const prevPage = useCallback(() => setPageNumber((p) => Math.max(1, p - 1)), []);
+  const nextPage = useCallback(() => setPageNumber((p) => Math.min(numPages, p + 1)), [numPages]);
 
-  // Base width for the PDF page
+  // Keyboard navigation within the PDF modal
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') prevPage();
+      if (e.key === 'ArrowRight') nextPage();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [prevPage, nextPage]);
+
   const baseWidth = 800;
 
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-4 text-center">
-        <p className="text-sm text-red-400">{error}</p>
+        <p className="text-sm text-app-coral">{error}</p>
         <a
           href={getAttachmentUrl(attachment.id)}
           download
-          className="text-[12px] text-blue-400 hover:text-blue-300 underline"
+          className="text-[12px] text-app-accent hover:underline"
         >
-          Download {attachment.filename}
+          Baixar {attachment.filename}
         </a>
       </div>
     );
   }
 
   return (
-    <div 
-      className="relative flex flex-col items-center bg-[var(--bg-primary)] p-4 rounded-lg max-w-full max-h-[80vh] overflow-auto"
+    <div
+      data-pdf-viewer="true"
+      className="relative flex flex-col items-center bg-app-bg w-full h-full max-h-full overflow-auto"
       ref={containerRef}
+      {...bindWheel}
     >
-      <div className="sticky top-0 right-4 z-10 self-end mb-2 bg-slate-900/80 backdrop-blur border border-white/10 rounded p-1 shadow-lg">
-        <ZoomBar
-          zoom={zoom}
-          zoomPercent={zoomPercent}
-          onZoomIn={zoomIn}
-          onZoomOut={zoomOut}
-          onReset={resetZoom}
-        />
-      </div>
-
-      {loading && !pdfUrl && (
-        <div className="flex items-center gap-2 text-slate-400 mb-2">
-          <Loader2 className="animate-spin" size={20} />
-          Baixando PDF…
-        </div>
-      )}
-      {pdfUrl && (
-        <div className="bg-white rounded-sm shadow-sm overflow-hidden" style={{ minHeight: '50vh', minWidth: '50vw' }}>
-          <Document file={pdfUrl} onLoadSuccess={onDocumentLoadSuccess} onLoadError={(e) => logger.error('PDF render error:', e)} loading={(
-            <div className="flex items-center justify-center h-full text-slate-400 py-10">
-              <Loader2 className="animate-spin" size={24} />
-            </div>
-          )}>
-            <Page
-              pageNumber={pageNumber}
-              width={baseWidth * zoom}
-              renderAnnotationLayer={false}
-              renderTextLayer={false}
-            />
-          </Document>
-        </div>
-      )}
+      {/* Page controls */}
       {numPages > 1 && (
-        <div className="flex items-center gap-4 mt-4 sticky bottom-0 bg-slate-900/90 px-4 py-2 rounded-full border border-white/10 shadow-lg">
+        <div className="sticky top-2 z-10 self-center flex items-center gap-2 bg-app-card/90 backdrop-blur border border-app-line rounded-full px-3 py-1.5 shadow-sm mb-4">
           <button
-            onClick={goPrev}
+            onClick={prevPage}
             disabled={pageNumber <= 1}
-            className="px-2 py-1 bg-gray-700 text-slate-200 rounded disabled:opacity-50 hover:bg-gray-600 transition-colors"
+            className="p-1 rounded-full hover:bg-app-hover text-app-ink-400 hover:text-app-ink-text disabled:opacity-30 transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50"
+            aria-label="Página anterior"
           >
-            Anterior
+            <CaretLeft size={14} />
           </button>
-          <span className="text-slate-300 text-[13px] font-medium">
+          <span className="font-mono text-[11px] tabular-nums font-bold text-app-ink-text px-1">
             {pageNumber} / {numPages}
           </span>
           <button
-            onClick={goNext}
+            onClick={nextPage}
             disabled={pageNumber >= numPages}
-            className="px-2 py-1 bg-gray-700 text-slate-200 rounded disabled:opacity-50 hover:bg-gray-600 transition-colors"
+            className="p-1 rounded-full hover:bg-app-hover text-app-ink-400 hover:text-app-ink-text disabled:opacity-30 transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/50"
+            aria-label="Próxima página"
           >
-            Próxima
+            <CaretRight size={14} />
           </button>
         </div>
+      )}
+
+      {loading && !pdfUrl && (
+        <div className="flex items-center gap-2 text-app-ink-400 py-8">
+          <Spinner size={18} className="animate-spin" />
+          <span className="text-sm">Baixando PDF…</span>
+        </div>
+      )}
+
+      {pdfUrl && (
+        <Document
+          file={pdfUrl}
+          onLoadSuccess={onDocumentLoadSuccess}
+          onLoadError={(e) => {
+            logger.error('PDF render error:', e);
+            setError('Erro ao renderizar o PDF.');
+          }}
+          loading={
+            <div className="skeleton w-[800px] h-[1050px] max-w-[90vw] rounded opacity-40 my-4" />
+          }
+        >
+          <Page
+            key={`page_${pageNumber}`}
+            pageNumber={pageNumber}
+            width={baseWidth * zoom}
+            renderAnnotationLayer={false}
+            renderTextLayer={false}
+            className="shadow-lg border border-app-line bg-white"
+          />
+        </Document>
       )}
     </div>
   );

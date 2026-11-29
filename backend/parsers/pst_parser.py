@@ -42,7 +42,7 @@ def get_attachment_metadata(attachment, email_id: str, index: int) -> Dict[str, 
         # Try guessing extension based on mime type or just leave it generic
         
     return {
-        "id": str(uuid.uuid4()),
+        "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{email_id}:att:{index}")),
         "email_id": email_id,
         "filename": filename,
         "mime_type": mime_type,
@@ -66,7 +66,10 @@ def safe_decode_bytes(data: bytes) -> str:
 
 def parse_pypff_message(msg, mailbox_id: str, folder_path: str, msg_index: int) -> Dict[str, Any]:
     """Parses a single pypff message into a database schema dictionary."""
-    email_id = str(uuid.uuid4())
+    # Deterministic id: re-scanning a range (chunk retry) replaces instead of duplicating
+    email_id = str(uuid.uuid5(
+        uuid.NAMESPACE_URL, f"mailexplorer:{mailbox_id}:{folder_path}:{msg_index}"
+    ))
     
     # Extract headers
     subject = msg.subject or "(No Subject)"
@@ -154,17 +157,25 @@ def parse_pypff_message(msg, mailbox_id: str, folder_path: str, msg_index: int) 
         "raw_offset": msg_index, # Store index in folder
         "raw_size": len(plain_bytes or b"") + len(html_bytes or b""),
         "parse_error": None,
+        "body_offset": None,
+        "body_full": 0, # Only a 2KB preview is indexed; full body comes from the PST
         "attachments": attachments
     }
 
 async def iter_pst_lazy(
     file_path: str, 
     mailbox_id: str, 
-    batch_size: int = 200
-) -> Generator[Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]], None, None]:
+    batch_size: int = 200,
+    start_folder: int = 0,
+    start_msg: int = 0,
+) -> Generator[
+    Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], Tuple[int, int], bool],
+    None, None,
+]:
     """
     Lazy folder and email generator for PST/OST.
-    Yields (emails_batch, folders_batch, errors_batch).
+    Yields (emails_batch, folders_batch, errors_batch, checkpoint, done), where
+    checkpoint = (folder_index, next_message_index) can be used to resume the scan.
     """
     pst = pypff.file()
     try:
@@ -210,19 +221,25 @@ async def iter_pst_lazy(
                 "unread_count": f.number_of_sub_messages # default to all unread
             })
         
-        # Yield folders list first
-        yield [], db_folders, []
+        # Yield folders list first (only on a fresh scan — folder ids are random)
+        yield [], (db_folders if start_folder == 0 else []), [], (0, 0), False
 
         # Now iterate through emails folder by folder
         emails_batch = []
         errors_batch = []
         
-        for folder, _, path, _ in all_folders:
+        for folder_index, (folder, _, path, _) in enumerate(all_folders):
+            if folder_index < start_folder:
+                continue
+
             num_msgs = folder.number_of_sub_messages
             if num_msgs == 0:
                 continue
                 
             for i in range(num_msgs):
+                if folder_index == start_folder and i < start_msg:
+                    continue
+
                 try:
                     msg = folder.get_sub_message(i)
                     parsed = parse_pypff_message(msg, mailbox_id, path, i)
@@ -237,12 +254,14 @@ async def iter_pst_lazy(
                     })
                     
                 if len(emails_batch) >= batch_size:
-                    yield emails_batch, [], errors_batch
+                    yield emails_batch, [], errors_batch, (folder_index, i + 1), False
                     emails_batch = []
                     errors_batch = []
                     
         if emails_batch or errors_batch:
-            yield emails_batch, [], errors_batch
+            yield emails_batch, [], errors_batch, (len(all_folders), 0), True
+        else:
+            yield [], [], [], (len(all_folders), 0), True
     finally:
         pst.close()
 

@@ -1,0 +1,981 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MailExplorer — preview de direção visual</title>
+<meta name="description" content="Preview estático da direção visual claro/arquivo: aplicativo, importação e leitor.">
+<link rel="stylesheet" href="./preview.css">
+</head>
+<body>
+
+<!-- Ícones: traço 1,5 px, 16 px, um único conjunto -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 14 14"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 4 4 4-4 4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.5 4.5h4l1.5 2h5.5v7h-11z"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.5 9h3l1 2h3l1-2h3"/><path d="m2.5 9 2-4.5h7l2 4.5v4.5h-11z"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="10" height="3"/><path d="M4.5 6.5v6h7v-6M6.5 9.5h3"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.4 4.5l.6 9.5h6l.6-9.5"/></symbol>
+    <symbol id="i-paperclip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11.4 6.2 6.8 10.8a2.1 2.1 0 0 0 2.9 2.9l4.2-4.2a3.6 3.6 0 0 0-5.1-5.1L4 9a2.6 2.6 0 0 0 3.7 3.7l4-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5V10M5 7.5l3 3 3-3M2.5 13h11"/></symbol>
+    <symbol id="i-printer" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M4.5 6V2.5h7V6M3 6h10v6H3zM5 12h6v1.5H5z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 3.5v9M10 3.5v9"/></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="m5.5 3.2 7.5 4.8-7.5 4.8z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.8l5.6 9.7H2.4zM8 6.3v2.8M8 10.9v.2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.4 3 3 6-6.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="5.2"/><path d="M8 7.2v4M8 5.1v.2"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v9.5M2 11l2 2 2-2M8.5 4.5h5M8.5 8h3.5M8.5 11.5h2"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.2" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.8" cy="8" r="1.1"/></symbol>
+    <symbol id="i-database" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><ellipse cx="8" cy="4.6" rx="5.2" ry="2.1"/><path d="M2.8 4.6v6.8c0 1.2 2.3 2.1 5.2 2.1s5.2-.9 5.2-2.1V4.6M2.8 8c0 1.2 2.3 2.1 5.2 2.1s5.2-.9 5.2-2.1"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5H14V7M14 2.5 9 7.5M6.5 13.5H2V9M2 13.5 7 8.5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="5.4"/><path d="M8 5v3.2l2.2 1.3"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></symbol>
+    <symbol id="i-help" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="5.4"/><path d="M6.4 6.2a1.7 1.7 0 1 1 2.4 1.6c-.5.2-.8.6-.8 1.1v.4M8 11.4v.2"/></symbol>
+  </defs>
+</svg>
+
+<div class="preview-chrome">
+  <span class="chrome-label">MailExplorer · preview</span>
+  <div class="chrome-tabs" role="tablist" aria-label="Telas do preview">
+    <button class="chrome-tab" role="tab" id="tab-app" aria-controls="screen-app" aria-selected="true" data-screen="app" type="button">Aplicativo</button>
+    <button class="chrome-tab" role="tab" id="tab-import" aria-controls="screen-import" aria-selected="false" data-screen="import" type="button">Importação</button>
+    <button class="chrome-tab" role="tab" id="tab-reader" aria-controls="screen-reader" aria-selected="false" data-screen="reader" type="button">Leitor</button>
+  </div>
+  <span class="chrome-note">dados de exemplo · nenhuma conexão com o backend</span>
+</div>
+
+<!-- ═══ Tela 1 — aplicativo ══════════════════════════════════════════ -->
+<section class="screen is-active" id="screen-app" role="tabpanel" aria-labelledby="tab-app">
+  <div class="app">
+
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark"><svg width="12" height="12" aria-hidden="true"><use href="#i-archive"/></svg></span>
+        <span class="brand-name">MailExplorer</span>
+      </div>
+
+      <button class="search" type="button">
+        <svg width="15" height="15" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="search-text">Buscar em todas as fontes</span>
+        <kbd class="kbd">Ctrl</kbd><kbd class="kbd">K</kbd>
+      </button>
+
+      <div class="header-actions">
+        <button class="btn is-primary" type="button">
+          <svg width="14" height="14" aria-hidden="true"><use href="#i-download"/></svg>
+          Importar
+        </button>
+        <span class="header-sep"></span>
+        <button class="icon-btn" type="button" aria-label="Ajuda e atalhos">
+          <svg width="16" height="16" aria-hidden="true"><use href="#i-help"/></svg>
+        </button>
+        <div class="user">
+          <span class="user-avatar" aria-hidden="true">MD</span>
+          <span class="user-name">Marina Duarte</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace">
+
+      <!-- Sidebar -->
+      <aside class="sidebar" aria-label="Fontes e pastas">
+        <div class="side-section">
+          <div class="side-label">
+            <span>Fontes</span>
+            <button type="button" aria-label="Adicionar fonte">
+              <svg width="13" height="13" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+            </button>
+          </div>
+
+          <button class="source is-active" type="button" aria-current="true">
+            <span class="source-name">Correio institucional</span>
+            <span class="source-meta">mbox · 61,4 GB · 3,4 M</span>
+          </button>
+          <button class="source" type="button">
+            <span class="source-name">Arquivo RH 2019–2024</span>
+            <span class="source-meta">pst · 42,8 GB · 1,2 M</span>
+          </button>
+          <button class="source" type="button">
+            <span class="source-name">Processo 042/2023</span>
+            <span class="source-meta">mbox · 9,2 GB · 318 mil</span>
+          </button>
+        </div>
+
+        <div class="side-section">
+          <div class="side-label"><span>Pastas</span></div>
+
+          <button class="folder is-active" type="button" aria-current="page">
+            <svg width="15" height="15" aria-hidden="true"><use href="#i-inbox"/></svg>
+            <span class="folder-name">Caixa de entrada</span>
+            <span class="folder-count">1.284</span>
+          </button>
+          <button class="folder" type="button">
+            <svg width="15" height="15" aria-hidden="true"><use href="#i-archive"/></svg>
+            <span class="folder-name">Arquivados</span>
+            <span class="folder-count">312</span>
+          </button>
+          <button class="folder" type="button">
+            <svg width="15" height="15" aria-hidden="true"><use href="#i-trash"/></svg>
+            <span class="folder-name">Lixeira</span>
+            <span class="folder-count">48</span>
+          </button>
+
+          <div class="side-label" style="margin-top:12px"><span>Pastas indexadas</span></div>
+          <button class="folder" type="button">
+            <svg width="15" height="15" aria-hidden="true"><use href="#i-folder"/></svg>
+            <span class="folder-name">Jurídico</span>
+            <span class="folder-count">2.118</span>
+          </button>
+          <button class="folder is-nested" type="button">
+            <svg width="15" height="15" aria-hidden="true"><use href="#i-folder"/></svg>
+            <span class="folder-name">Contratos 2026</span>
+            <span class="folder-count">144</span>
+          </button>
+          <button class="folder" type="button">
+            <svg width="15" height="15" aria-hidden="true"><use href="#i-folder"/></svg>
+            <span class="folder-name">Licitações</span>
+            <span class="folder-count">864</span>
+          </button>
+          <button class="folder" type="button">
+            <svg width="15" height="15" aria-hidden="true"><use href="#i-folder"/></svg>
+            <span class="folder-name">RH</span>
+            <span class="folder-count">1.402</span>
+          </button>
+        </div>
+
+        <div class="side-foot">
+          <button type="button">
+            <svg width="14" height="14" aria-hidden="true"><use href="#i-database"/></svg>
+            Gerenciar fontes
+          </button>
+          <button type="button">
+            <svg width="14" height="14" aria-hidden="true"><use href="#i-filter"/></svg>
+            Buscas salvas
+          </button>
+        </div>
+      </aside>
+
+      <!-- Lista -->
+      <section class="list" aria-label="Lista de mensagens">
+        <div class="list-bar">
+          <span class="list-count"><strong>1.284</strong> mensagens</span>
+          <div class="list-tools">
+            <button class="icon-btn" type="button" aria-label="Filtrar">
+              <svg width="15" height="15" aria-hidden="true"><use href="#i-filter"/></svg>
+            </button>
+            <button class="icon-btn" type="button" aria-label="Ordenar">
+              <svg width="15" height="15" aria-hidden="true"><use href="#i-sort"/></svg>
+            </button>
+            <button class="icon-btn" type="button" aria-label="Mais ações">
+              <svg width="16" height="16" aria-hidden="true"><use href="#i-more"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="list-scroll" role="listbox" aria-label="Mensagens da caixa de entrada" tabindex="0">
+
+          <div class="group"><span>Hoje</span><span>3</span></div>
+
+          <div class="mail is-unread" role="option" aria-selected="false" tabindex="0">
+            <span class="mail-flag" aria-hidden="true"></span>
+            <div class="mail-body">
+              <div class="mail-line1">
+                <span class="mail-from">Marina Duarte</span>
+                <time class="mail-date">09:42</time>
+              </div>
+              <div class="mail-line2">
+                <div class="mail-subject">Ofício 118/2026 — requisição de documentos</div>
+                <div class="mail-flags">
+                  <svg width="12" height="12" aria-hidden="true"><use href="#i-paperclip"/></svg>
+                  <span class="tag is-accent">Ofício</span>
+                </div>
+              </div>
+              <div class="mail-snippet">Prezados, conforme o prazo pactuado no processo, solicitamos…</div>
+            </div>
+          </div>
+
+          <div class="mail is-unread" role="option" aria-selected="false" tabindex="0">
+            <span class="mail-flag" aria-hidden="true"></span>
+            <div class="mail-body">
+              <div class="mail-line1">
+                <span class="mail-from">Secretaria de Licitações</span>
+                <time class="mail-date">09:15</time>
+              </div>
+              <div class="mail-subject">Edital 07/2026 — resposta às impugnações</div>
+              <div class="mail-snippet">Segue a resposta consolidada às três impugnações protocoladas…</div>
+            </div>
+          </div>
+
+          <div class="mail" role="option" aria-selected="false" tabindex="0">
+            <span class="mail-flag" aria-hidden="true"></span>
+            <div class="mail-body">
+              <div class="mail-line1">
+                <span class="mail-from">Carlos Nogueira</span>
+                <time class="mail-date">08:51</time>
+              </div>
+              <div class="mail-line2">
+                <div class="mail-subject">Re: Contrato 27/2023 — 2º aditivo</div>
+                <div class="mail-flags">
+                  <svg width="12" height="12" aria-hidden="true"><use href="#i-paperclip"/></svg>
+                  <span class="tag">Contrato</span>
+                </div>
+              </div>
+              <div class="mail-snippet">Anexo a minuta revisada com as cláusulas de reajuste acordadas…</div>
+            </div>
+          </div>
+
+          <div class="group"><span>Ontem · 25 nov</span><span>3</span></div>
+
+          <div class="mail is-selected" role="option" aria-selected="true" tabindex="0">
+            <span class="mail-flag" aria-hidden="true"></span>
+            <div class="mail-body">
+              <div class="mail-line1">
+                <span class="mail-from">Ana Beatriz Ramos</span>
+                <time class="mail-date">17:22</time>
+              </div>
+              <div class="mail-line2">
+                <div class="mail-subject">Prestação de contas — outubro</div>
+                <div class="mail-flags">
+                  <svg width="12" height="12" aria-hidden="true"><use href="#i-paperclip"/></svg>
+                  <span class="tag">Financeiro</span>
+                </div>
+              </div>
+              <div class="mail-snippet">Encaminho a planilha consolidada de outubro, revisada pela…</div>
+            </div>
+          </div>
+
+          <div class="mail" role="option" aria-selected="false" tabindex="0">
+            <span class="mail-flag" aria-hidden="true"></span>
+            <div class="mail-body">
+              <div class="mail-line1">
+                <span class="mail-from">Ouvidoria</span>
+                <time class="mail-date">15:04</time>
+              </div>
+              <div class="mail-subject">Protocolo 2026.001.442 — retorno</div>
+              <div class="mail-snippet">Informamos que a manifestação foi encaminhada à área responsável…</div>
+            </div>
+          </div>
+
+          <div class="mail" role="option" aria-selected="false" tabindex="0">
+            <span class="mail-flag" aria-hidden="true"></span>
+            <div class="mail-body">
+              <div class="mail-line1">
+                <span class="mail-from">Sistema de Protocolo</span>
+                <time class="mail-date">14:38</time>
+              </div>
+              <div class="mail-subject">Confirmação de envio — lote 214</div>
+              <div class="mail-snippet">9 documentos recebidos às 14:38. Nenhuma pendência de assinatura.</div>
+            </div>
+          </div>
+
+          <div class="group"><span>24 nov</span><span>2</span></div>
+
+          <div class="mail" role="option" aria-selected="false" tabindex="0">
+            <span class="mail-flag" aria-hidden="true"></span>
+            <div class="mail-body">
+              <div class="mail-line1">
+                <span class="mail-from">Rafael Menezes</span>
+                <time class="mail-date">11:10</time>
+              </div>
+              <div class="mail-line2">
+                <div class="mail-subject">Re: auditoria de acessos — novembro</div>
+                <div class="mail-flags">
+                  <svg width="12" height="12" aria-hidden="true"><use href="#i-paperclip"/></svg>
+                </div>
+              </div>
+              <div class="mail-snippet">Os logs de novembro estão no anexo, já normalizados por usuário…</div>
+            </div>
+          </div>
+
+          <div class="mail" role="option" aria-selected="false" tabindex="0">
+            <span class="mail-flag" aria-hidden="true"></span>
+            <div class="mail-body">
+              <div class="mail-line1">
+                <span class="mail-from">Biblioteca Central</span>
+                <time class="mail-date">09:03</time>
+              </div>
+              <div class="mail-subject">Empréstimo de periódicos — renovação</div>
+              <div class="mail-snippet">Renovamos automaticamente o empréstimo até 12/12. Nenhuma ação…</div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Leitor -->
+      <section class="reader" aria-label="Mensagem selecionada">
+        <div class="reader-scroll">
+          <div class="crumbs">
+            <span>Correio institucional</span><span class="sep">/</span>
+            <span>Caixa de entrada</span><span class="sep">/</span>
+            <span class="current">Prestação de contas — outubro</span>
+          </div>
+
+          <h1 class="doc-subject">Prestação de contas — outubro</h1>
+
+          <div class="sender-row">
+            <span class="avatar" aria-hidden="true">AR</span>
+            <div>
+              <div class="sender-name">Ana Beatriz Ramos <span>&lt;ana.ramos@instituicao.gov.br&gt;</span></div>
+              <div class="sender-line">para Marina Duarte, Carlos Nogueira <button type="button">e mais 3</button></div>
+              <div class="sender-line">25 de novembro de 2026, 17:22</div>
+            </div>
+          </div>
+
+          <div class="reader-actions">
+            <button class="icon-btn" type="button" aria-label="Arquivar">
+              <svg width="16" height="16" aria-hidden="true"><use href="#i-archive"/></svg>
+            </button>
+            <button class="icon-btn is-danger" type="button" aria-label="Mover para a lixeira">
+              <svg width="16" height="16" aria-hidden="true"><use href="#i-trash"/></svg>
+            </button>
+            <span class="header-sep"></span>
+            <button class="icon-btn" type="button" aria-label="Imprimir">
+              <svg width="16" height="16" aria-hidden="true"><use href="#i-printer"/></svg>
+            </button>
+            <button class="icon-btn" type="button" aria-label="Mais ações">
+              <svg width="16" height="16" aria-hidden="true"><use href="#i-more"/></svg>
+            </button>
+            <button class="btn is-small" type="button">
+              <svg width="14" height="14" aria-hidden="true"><use href="#i-download"/></svg>
+              Exportar PDF
+            </button>
+          </div>
+
+          <div class="body">
+            <p>Prezados,</p>
+            <p>Encaminho a planilha consolidada de outubro, revisada pela controladoria. Os valores de diárias e passagens foram corrigidos conforme o apontamento de setembro; a diferença de <strong>R$ 6.419,50</strong> está detalhada na aba “Ajustes”.</p>
+            <p>Resumo do período:</p>
+            <ul>
+              <li>Diárias e passagens: R$ 121.980,50 (previsto R$ 128.400,00)</li>
+              <li>Serviços continuados: R$ 84.220,00, sem variação</li>
+              <li>Duas notas fiscais seguem em conferência pela área financeira</li>
+            </ul>
+            <p>O ofício com a justificativa segue em anexo. Peço confirmar o recebimento até 28/11 para fechar o processo dentro do prazo.</p>
+            <p>Atenciosamente,</p>
+
+            <div class="sig">
+              Ana Beatriz Ramos
+              <span>Controladoria · ramal 2418</span>
+            </div>
+
+            <div class="quote">
+              <div class="quote-head">Em 24/11/2026, 09:12, Marina Duarte escreveu:</div>
+              Ana, precisamos do consolidado até quinta para instruir o processo 042/2023. Se houver divergência, destaque na própria planilha.
+            </div>
+          </div>
+
+          <div class="attach-head">
+            <h3>Anexos</h3>
+            <span>3 arquivos · 15,3 MB</span>
+          </div>
+
+          <div class="plates">
+            <button class="plate" type="button">
+              <span class="plate-icon" aria-hidden="true">XLSX</span>
+              <span>
+                <span class="plate-name">planilha_orcamento.xlsx</span>
+                <span class="plate-meta">2,4 MB</span>
+              </span>
+            </button>
+            <button class="plate" type="button">
+              <span class="plate-icon" aria-hidden="true">PDF</span>
+              <span>
+                <span class="plate-name">oficio_118.pdf</span>
+                <span class="plate-meta">840 KB</span>
+              </span>
+            </button>
+            <button class="plate" type="button">
+              <span class="plate-icon" aria-hidden="true">ZIP</span>
+              <span>
+                <span class="plate-name">comprovantes.zip</span>
+                <span class="plate-meta">12,1 MB</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="status">
+      <div class="status-left">
+        <span class="status-item"><span class="dot" aria-hidden="true"></span> Índice em dia</span>
+        <span class="status-item">Correio institucional · mbox</span>
+        <span class="status-item">UTF-8</span>
+      </div>
+      <div class="status-right">
+        <span class="status-item"><b>3</b> fontes</span>
+        <span class="status-item"><b>1.892.410</b> mensagens</span>
+        <span class="status-item"><b>113,4 GB</b> indexados</span>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ═══ Tela 2 — importação ══════════════════════════════════════════ -->
+<section class="screen" id="screen-import" role="tabpanel" aria-labelledby="tab-import">
+  <div class="app">
+
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark"><svg width="12" height="12" aria-hidden="true"><use href="#i-archive"/></svg></span>
+        <span class="brand-name">MailExplorer</span>
+      </div>
+
+      <button class="search" type="button">
+        <svg width="15" height="15" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="search-text">Buscar em todas as fontes</span>
+        <kbd class="kbd">Ctrl</kbd><kbd class="kbd">K</kbd>
+      </button>
+
+      <div class="header-actions">
+        <button class="btn is-primary" type="button">
+          <svg width="14" height="14" aria-hidden="true"><use href="#i-download"/></svg>
+          Importar
+        </button>
+        <span class="header-sep"></span>
+        <button class="icon-btn" type="button" aria-label="Ajuda e atalhos">
+          <svg width="16" height="16" aria-hidden="true"><use href="#i-help"/></svg>
+        </button>
+        <div class="user">
+          <span class="user-avatar" aria-hidden="true">MD</span>
+          <span class="user-name">Marina Duarte</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="page">
+      <div class="wrap">
+
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Importar e indexar</h1>
+            <p class="page-sub">PST, OST, MBOX, EML e MSG. Até 120 GB por arquivo, com retomada automática.</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn" type="button">Histórico</button>
+            <button class="btn is-primary" type="button">
+              <svg width="14" height="14" aria-hidden="true"><use href="#i-download"/></svg>
+              Escolher arquivo
+            </button>
+          </div>
+        </div>
+
+        <div class="import-grid">
+          <div>
+            <button class="dropzone" type="button">
+              <span class="dropzone-icon"><svg width="16" height="16" aria-hidden="true"><use href="#i-download"/></svg></span>
+              <strong>Arraste um arquivo ou uma pasta</strong>
+              <small>ou selecione no computador</small>
+              <span class="mono-note">até 120 GB · o arquivo permanece no servidor local</span>
+            </button>
+
+            <div class="card" style="margin-top:16px">
+              <div class="card-head">
+                <div class="file-line">
+                  <span class="file-badge" aria-hidden="true">MBOX</span>
+                  <span>
+                    <span class="file-name">correio_institucional.mbox</span>
+                    <span class="file-meta">61,4 GB · iniciado hoje, 19:32</span>
+                  </span>
+                </div>
+                <span class="tag"><span class="dot warn" aria-hidden="true"></span> Em indexação</span>
+                <button class="icon-btn" type="button" aria-label="Mais ações">
+                  <svg width="16" height="16" aria-hidden="true"><use href="#i-more"/></svg>
+                </button>
+              </div>
+
+              <div class="ingest">
+                <div class="blocks" role="img" aria-label="Bloco 12 de 18 em indexação, 58% do bloco atual concluído">
+                  <span class="block is-done"></span><span class="block is-done"></span><span class="block is-done"></span>
+                  <span class="block is-done"></span><span class="block is-done"></span><span class="block is-done"></span>
+                  <span class="block is-done"></span><span class="block is-done"></span><span class="block is-done"></span>
+                  <span class="block is-done"></span><span class="block is-done"></span><span class="block is-done"></span>
+                  <span class="block is-current"></span>
+                  <span class="block"></span><span class="block"></span><span class="block"></span>
+                  <span class="block"></span><span class="block"></span>
+                </div>
+
+                <div class="block-legend">
+                  <span>bloco 12 de 18 · 58%</span>
+                  <span>41,9 GB de 61,4 GB</span>
+                </div>
+
+                <dl class="metrics">
+                  <div class="metric">
+                    <dt>Velocidade</dt>
+                    <dd>28 <small>MB/s</small></dd>
+                  </div>
+                  <div class="metric">
+                    <dt>Restante</dt>
+                    <dd>11 <small>min</small></dd>
+                  </div>
+                  <div class="metric">
+                    <dt>Mensagens</dt>
+                    <dd>1.284.930</dd>
+                  </div>
+                  <div class="metric">
+                    <dt>Erros de leitura</dt>
+                    <dd>17</dd>
+                  </div>
+                </dl>
+
+                <div class="ingest-actions">
+                  <button class="btn" type="button">
+                    <svg width="14" height="14" aria-hidden="true"><use href="#i-pause"/></svg>
+                    Pausar
+                  </button>
+                  <button class="btn is-quiet is-danger" type="button">Cancelar</button>
+                  <span class="spacer"></span>
+                  <button class="btn is-quiet" type="button">Abrir mensagens já indexadas</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">Importações recentes</span>
+                <a href="#" style="margin-left:auto;font-size:11.5px">Ver todas</a>
+              </div>
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Arquivo</th>
+                    <th>Situação</th>
+                    <th class="right">Mensagens</th>
+                    <th class="right">Tamanho</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><span class="cell-name">arquivo_rh_2019_2024.pst</span></td>
+                    <td><span class="status-item"><span class="dot" aria-hidden="true"></span> Concluído</span></td>
+                    <td class="num right">1.204.880</td>
+                    <td class="num right">42,8 GB</td>
+                    <td class="right"><button class="btn is-quiet is-small" type="button">Abrir</button></td>
+                  </tr>
+                  <tr>
+                    <td><span class="cell-name">processo_042_2023.mbox</span></td>
+                    <td><span class="status-item"><span class="dot" aria-hidden="true"></span> Concluído</span></td>
+                    <td class="num right">318.402</td>
+                    <td class="num right">9,2 GB</td>
+                    <td class="right"><button class="btn is-quiet is-small" type="button">Abrir</button></td>
+                  </tr>
+                  <tr>
+                    <td><span class="cell-name">backup_2022.mbox</span></td>
+                    <td><span class="status-item"><span class="dot seal" aria-hidden="true"></span> Interrompido</span></td>
+                    <td class="num right">84.120</td>
+                    <td class="num right">6,7 GB</td>
+                    <td class="right"><button class="btn is-small" type="button">Retomar</button></td>
+                  </tr>
+                  <tr>
+                    <td><span class="cell-name">caixa_antiga.pst</span></td>
+                    <td><span class="status-item"><span class="dot seal" aria-hidden="true"></span> Falhou na leitura</span></td>
+                    <td class="num right">—</td>
+                    <td class="num right">1,1 GB</td>
+                    <td class="right"><button class="btn is-quiet is-small" type="button">Ver erro</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <aside aria-label="Detalhes da importação">
+            <div class="card side-card">
+              <div class="card-head">
+                <span class="card-title">Ficha da fonte</span>
+              </div>
+              <div class="side-body">
+                <dl class="facts">
+                  <div class="fact"><dt>Formato</dt><dd>MBOX</dd></div>
+                  <div class="fact"><dt>Tamanho</dt><dd>61,4 GB</dd></div>
+                  <div class="fact"><dt>Mensagens</dt><dd>1.284.930</dd></div>
+                  <div class="fact"><dt>Anexos</dt><dd>48.212</dd></div>
+                  <div class="fact"><dt>Mensagens por bloco</dt><dd>5.000</dd></div>
+                  <div class="fact"><dt>Última gravação</dt><dd>19:58</dd></div>
+                </dl>
+
+                <details class="tech">
+                  <summary>Detalhes técnicos</summary>
+                  <dl class="facts">
+                    <div class="fact"><dt>Checkpoint</dt><dd>45.032.816.640</dd></div>
+                    <div class="fact"><dt>Próximo bloco</dt><dd>13 de 18</dd></div>
+                    <div class="fact"><dt>Codificação</dt><dd>UTF-8</dd></div>
+                  </dl>
+                </details>
+              </div>
+            </div>
+
+            <div class="card side-card">
+              <div class="card-head">
+                <span class="card-title">Erros de leitura</span>
+                <span class="tag">17</span>
+              </div>
+              <div class="side-body">
+                <div class="error-list">
+                  <div class="error-item">
+                    <svg width="13" height="13" aria-hidden="true" style="color:var(--warn)"><use href="#i-alert"/></svg>
+                    <span class="grow">Cabeçalho truncado</span>
+                    <span class="mono">byte 38.114.002</span>
+                  </div>
+                  <div class="error-item">
+                    <svg width="13" height="13" aria-hidden="true" style="color:var(--warn)"><use href="#i-alert"/></svg>
+                    <span class="grow">Mensagem sem corpo</span>
+                    <span class="mono">#482.117</span>
+                  </div>
+                  <div class="error-item">
+                    <svg width="13" height="13" aria-hidden="true" style="color:var(--warn)"><use href="#i-alert"/></svg>
+                    <span class="grow">Anexo corrompido</span>
+                    <span class="mono">#1.204.988</span>
+                  </div>
+                </div>
+                <div style="margin-top:8px">
+                  <a href="#" style="font-size:11.5px">Abrir relatório completo</a>
+                </div>
+                <p class="note">Mensagens com erro são registradas e ignoradas; a indexação segue do próximo bloco.</p>
+              </div>
+            </div>
+
+            <p class="note" style="background:transparent;border-left-color:var(--rule-2)">
+              A indexação continua em segundo plano. Você pode buscar e ler o que já foi indexado sem esperar o fim.
+            </p>
+          </aside>
+        </div>
+
+      </div>
+    </div>
+
+    <footer class="status">
+      <div class="status-left">
+        <span class="status-item"><span class="dot warn" aria-hidden="true"></span> Importação em andamento</span>
+        <span class="status-item">correio_institucional.mbox</span>
+      </div>
+      <div class="status-right">
+        <span class="status-item">28 MB/s</span>
+        <span class="status-item">11 min restantes</span>
+        <span class="status-item">bloco 12 de 18</span>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ═══ Tela 3 — leitor ══════════════════════════════════════════════ -->
+<section class="screen" id="screen-reader" role="tabpanel" aria-labelledby="tab-reader">
+  <div class="app">
+
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark"><svg width="12" height="12" aria-hidden="true"><use href="#i-archive"/></svg></span>
+        <span class="brand-name">MailExplorer</span>
+      </div>
+
+      <button class="search" type="button">
+        <svg width="15" height="15" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="search-text">Buscar em todas as fontes</span>
+        <kbd class="kbd">Ctrl</kbd><kbd class="kbd">K</kbd>
+      </button>
+
+      <div class="header-actions">
+        <button class="btn is-primary" type="button">
+          <svg width="14" height="14" aria-hidden="true"><use href="#i-download"/></svg>
+          Importar
+        </button>
+        <span class="header-sep"></span>
+        <button class="icon-btn" type="button" aria-label="Ajuda e atalhos">
+          <svg width="16" height="16" aria-hidden="true"><use href="#i-help"/></svg>
+        </button>
+        <div class="user">
+          <span class="user-avatar" aria-hidden="true">MD</span>
+          <span class="user-name">Marina Duarte</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="doc">
+      <div class="doc-main">
+        <div class="doc-inner">
+
+          <div class="crumbs">
+            <span>Correio institucional</span><span class="sep">/</span>
+            <span>Caixa de entrada</span><span class="sep">/</span>
+            <span class="current">Prestação de contas — outubro</span>
+          </div>
+
+          <div class="doc-head">
+            <h1 class="doc-subject">Prestação de contas — outubro</h1>
+
+            <div class="sender-row">
+              <span class="avatar" aria-hidden="true">AR</span>
+              <div>
+                <div class="sender-name">Ana Beatriz Ramos <span>&lt;ana.ramos@instituicao.gov.br&gt;</span></div>
+                <div class="sender-line">para Marina Duarte, Carlos Nogueira <button type="button">e mais 3</button></div>
+                <div class="meta-line">
+                  <span>25 nov 2026, 17:22</span>
+                  <span class="sep">·</span>
+                  <span>mensagem 1.284.930</span>
+                  <span class="sep">·</span>
+                  <span>12,8 KB</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="doc-actions">
+              <button class="icon-btn" type="button" aria-label="Arquivar">
+                <svg width="16" height="16" aria-hidden="true"><use href="#i-archive"/></svg>
+              </button>
+              <button class="icon-btn is-danger" type="button" aria-label="Mover para a lixeira">
+                <svg width="16" height="16" aria-hidden="true"><use href="#i-trash"/></svg>
+              </button>
+              <span class="header-sep"></span>
+              <button class="icon-btn" type="button" aria-label="Imprimir">
+                <svg width="16" height="16" aria-hidden="true"><use href="#i-printer"/></svg>
+              </button>
+              <button class="icon-btn" type="button" aria-label="Mais ações">
+                <svg width="16" height="16" aria-hidden="true"><use href="#i-more"/></svg>
+              </button>
+              <button class="btn is-small" type="button">Abrir conversa (5)</button>
+              <button class="btn is-small" type="button" style="margin-left:auto">
+                <svg width="14" height="14" aria-hidden="true"><use href="#i-download"/></svg>
+                Exportar PDF
+              </button>
+            </div>
+          </div>
+
+          <div class="doc-body">
+            <p class="lead">Prezados,</p>
+            <p>Encaminho a planilha consolidada de outubro, revisada pela controladoria. Os valores de diárias e passagens foram corrigidos conforme o apontamento de setembro; a diferença de <span class="money">R$ 6.419,50</span> está detalhada na aba “Ajustes”.</p>
+
+            <h3>Resumo do período</h3>
+            <ul>
+              <li>Diárias e passagens: <span class="money">R$ 121.980,50</span> (previsto <span class="money">R$ 128.400,00</span>)</li>
+              <li>Serviços continuados: <span class="money">R$ 84.220,00</span>, sem variação</li>
+              <li>Duas notas fiscais seguem em conferência pela área financeira</li>
+            </ul>
+
+            <p>O ofício com a justificativa segue em anexo. Peço confirmar o recebimento até 28/11 para fechar o processo dentro do prazo.</p>
+            <p>Atenciosamente,</p>
+
+            <div class="sign">
+              Ana Beatriz Ramos
+              <span>Controladoria · ramal 2418</span>
+            </div>
+
+            <div class="quote">
+              <div class="quote-head">Em 24/11/2026, 09:12, Marina Duarte escreveu:</div>
+              Ana, precisamos do consolidado até quinta para instruir o processo 042/2023. Se houver divergência, destaque na própria planilha.
+            </div>
+          </div>
+
+          <div class="attach-head">
+            <h3>Anexos</h3>
+            <span>3 arquivos · 15,3 MB</span>
+          </div>
+
+          <div class="plates">
+            <button class="plate" type="button">
+              <span class="plate-icon" aria-hidden="true">XLSX</span>
+              <span>
+                <span class="plate-name">planilha_orcamento.xlsx</span>
+                <span class="plate-meta">2,4 MB · 3 abas</span>
+              </span>
+            </button>
+            <button class="plate" type="button">
+              <span class="plate-icon" aria-hidden="true">PDF</span>
+              <span>
+                <span class="plate-name">oficio_118.pdf</span>
+                <span class="plate-meta">840 KB · 2 páginas</span>
+              </span>
+            </button>
+            <button class="plate" type="button">
+              <span class="plate-icon" aria-hidden="true">ZIP</span>
+              <span>
+                <span class="plate-name">comprovantes.zip</span>
+                <span class="plate-meta">12,1 MB · 14 itens</span>
+              </span>
+            </button>
+          </div>
+
+          <!-- Superfície única de preview de anexo -->
+          <div class="preview-panel" aria-label="Prévia de planilha_orcamento.xlsx">
+            <div class="preview-head">
+              <span class="file-badge" aria-hidden="true">XLSX</span>
+              <span class="file-name">planilha_orcamento.xlsx</span>
+              <div class="preview-tabs" role="tablist" aria-label="Modos de visualização">
+                <button class="preview-tab" role="tab" aria-selected="true" data-preview-tab="sheet" type="button">Planilha</button>
+                <button class="preview-tab" role="tab" aria-selected="false" data-preview-tab="text" type="button">Texto</button>
+                <button class="preview-tab" role="tab" aria-selected="false" data-preview-tab="meta" type="button">Metadados</button>
+              </div>
+              <div class="preview-tools">
+                <button class="icon-btn" type="button" aria-label="Expandir">
+                  <svg width="15" height="15" aria-hidden="true"><use href="#i-expand"/></svg>
+                </button>
+                <button class="icon-btn" type="button" aria-label="Baixar anexo">
+                  <svg width="15" height="15" aria-hidden="true"><use href="#i-download"/></svg>
+                </button>
+                <button class="icon-btn" type="button" aria-label="Fechar prévia">
+                  <svg width="15" height="15" aria-hidden="true"><use href="#i-close"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div data-preview-mode="sheet">
+            <table class="sheet">
+              <thead>
+                <tr>
+                  <th>Categoria</th>
+                  <th class="num">Previsto</th>
+                  <th class="num">Realizado</th>
+                  <th class="num">Variação</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Diárias</td>
+                  <td class="num">64.200,00</td>
+                  <td class="num">61.840,00</td>
+                  <td class="num neg">−3,7%</td>
+                </tr>
+                <tr>
+                  <td>Passagens</td>
+                  <td class="num">64.200,00</td>
+                  <td class="num">60.140,50</td>
+                  <td class="num neg">−6,3%</td>
+                </tr>
+                <tr>
+                  <td>Serviços continuados</td>
+                  <td class="num">84.220,00</td>
+                  <td class="num">84.220,00</td>
+                  <td class="num">0,0%</td>
+                </tr>
+                <tr>
+                  <td>Material de consumo</td>
+                  <td class="num">18.400,00</td>
+                  <td class="num">19.112,80</td>
+                  <td class="num">+3,9%</td>
+                </tr>
+                <tr>
+                  <td>Total</td>
+                  <td class="num">231.020,00</td>
+                  <td class="num">225.313,30</td>
+                  <td class="num neg">−2,5%</td>
+                </tr>
+              </tbody>
+            </table>
+            </div>
+
+            <div data-preview-mode="text" hidden>
+              <pre class="sheet-text">Categoria	Previsto	Realizado	Variação
+Diárias	64.200,00	61.840,00	-3,7%
+Passagens	64.200,00	60.140,50	-6,3%
+Serviços continuados	84.220,00	84.220,00	0,0%
+Material de consumo	18.400,00	19.112,80	+3,9%
+Total	231.020,00	225.313,30	-2,5%</pre>
+            </div>
+
+            <div data-preview-mode="meta" hidden>
+              <dl class="facts sheet-facts">
+                <div class="fact"><dt>Autor</dt><dd>Ana Beatriz Ramos</dd></div>
+                <div class="fact"><dt>Última modificação</dt><dd>25/11/2026 16:48</dd></div>
+                <div class="fact"><dt>Abas</dt><dd>3</dd></div>
+                <div class="fact"><dt>Linhas</dt><dd>84</dd></div>
+                <div class="fact"><dt>Colunas</dt><dd>6</dd></div>
+                <div class="fact"><dt>Tamanho descompactado</dt><dd>18,4 MB</dd></div>
+              </dl>
+            </div>
+
+            <div class="preview-foot">
+              <span>aba 1 de 3 · 84 linhas</span>
+              <span>Abrir no aplicativo ↗</span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <aside class="doc-rail" aria-label="Ficha da mensagem">
+        <div class="rail-title">Ficha da mensagem</div>
+
+        <div class="rail-section">
+          <h4>Origem</h4>
+          <dl class="rail-facts">
+            <div class="fact"><dt>Fonte</dt><dd>Correio institucional</dd></div>
+            <div class="fact"><dt>Formato</dt><dd>mbox</dd></div>
+            <div class="fact"><dt>Pasta</dt><dd>Caixa de entrada</dd></div>
+            <div class="fact"><dt>Posição</dt><dd>1.284.930</dd></div>
+          </dl>
+        </div>
+
+        <div class="rail-section">
+          <h4>Arquivo</h4>
+          <dl class="rail-facts">
+            <div class="fact"><dt>Tamanho</dt><dd>12,8 KB</dd></div>
+            <div class="fact"><dt>Codificação</dt><dd>UTF-8</dd></div>
+            <div class="fact"><dt>Anexos</dt><dd>3 · 15,3 MB</dd></div>
+            <div class="fact"><dt>Recebido</dt><dd>25/11 17:22</dd></div>
+          </dl>
+        </div>
+
+        <div class="rail-section">
+          <h4>Índice</h4>
+          <div class="integrity">
+            <svg width="14" height="14" aria-hidden="true"><use href="#i-check"/></svg>
+            Índice completo
+          </div>
+          <div class="note" style="margin-top:8px">Corpo carregado do arquivo original (12,8 KB).</div>
+        </div>
+
+        <div class="rail-section">
+          <h4>Etiquetas</h4>
+          <div class="rail-tags">
+            <span class="tag">Financeiro</span>
+            <span class="tag">Prestação de contas</span>
+            <span class="tag">Outubro</span>
+            <button class="tag" type="button" style="border-style:dashed">+</button>
+          </div>
+        </div>
+
+        <div class="rail-section">
+          <h4>Conversa</h4>
+          <div class="thread-item">
+            <span class="mono">24/11</span>
+            <span class="grow">Marina Duarte</span>
+          </div>
+          <div class="thread-item">
+            <span class="mono">25/11</span>
+            <span class="grow">Ana Beatriz Ramos</span>
+          </div>
+          <div class="thread-item is-current">
+            <span class="mono">17:22</span>
+            <span class="grow">Prestação de contas — outubro</span>
+          </div>
+          <div style="margin-top:6px">
+            <a href="#" style="font-size:11px">Ver as 5 mensagens</a>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="status">
+      <div class="status-left">
+        <span class="status-item"><span class="dot" aria-hidden="true"></span> Índice completo</span>
+        <span class="status-item">corpo carregado do arquivo</span>
+      </div>
+      <div class="status-right">
+        <span class="status-item">mensagem 1.284.930</span>
+        <span class="status-item">3 anexos</span>
+        <span class="status-item">Ctrl+↑ ↓ navegar</span>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<script src="./preview.js"></script>
+</body>
+</html>

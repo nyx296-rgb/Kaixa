@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Tag, createTag, assignTagToEmail, removeTagFromEmail } from '../lib/api';
 import { useEmailStore } from '../store/emailStore';
 import TagBadge from './TagBadge';
-import { Plus, Check, PlusCircle, Search } from 'lucide-react';
+import { Plus, CheckCircle, PlusCircle, MagnifyingGlass } from '@phosphor-icons/react';
 import * as Popover from '@radix-ui/react-popover';
 import logger from '../lib/logger';
 
@@ -95,21 +95,7 @@ export default function TagPicker({ emailId, emailTags }: TagPickerProps) {
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
           <button
-            className="inline-flex items-center gap-1 px-2 py-[3px] text-[10px] font-medium rounded-md border border-dashed transition-all duration-150 cursor-pointer"
-            style={{
-              borderColor: 'var(--border-primary)',
-              color: 'var(--text-muted)',
-            }}
-            onMouseEnter={e => {
-              e.currentTarget.style.borderColor = 'var(--accent-indigo)';
-              e.currentTarget.style.color = 'var(--accent-indigo)';
-              e.currentTarget.style.background = 'rgba(99,102,241,0.06)';
-            }}
-            onMouseLeave={e => {
-              e.currentTarget.style.borderColor = 'var(--border-primary)';
-              e.currentTarget.style.color = 'var(--text-muted)';
-              e.currentTarget.style.background = 'transparent';
-            }}
+            className="inline-flex items-center gap-1 px-2.5 py-[3px] text-[11px] font-medium rounded-md border border-dashed transition-all duration-150 cursor-pointer border-app-line text-app-ink-500 hover:border-app-accent hover:text-app-accent hover:bg-app-accent/5"
             title="Adicionar Tag"
           >
             <Plus size={10} /> Tag
@@ -120,49 +106,18 @@ export default function TagPicker({ emailId, emailTags }: TagPickerProps) {
           <Popover.Content
             sideOffset={6}
             align="start"
-            style={{
-              zIndex: 9995,
-              width: 240,
-              background: 'var(--bg-elevated)',
-              border: '1px solid var(--border-primary)',
-              borderRadius: 'var(--radius-md)',
-              boxShadow: 'var(--shadow-lg)',
-              padding: 12,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-            className="animate-scaleIn"
+            className="z-[9995] w-[240px] bg-app-card border border-app-line rounded-xl shadow-lg p-3 flex flex-col gap-3 animate-scaleIn"
           >
             {/* Search input */}
-            <div style={{ position: 'relative' }}>
-              <Search
+            <div className="relative">
+              <MagnifyingGlass
                 size={12}
-                style={{
-                  position: 'absolute',
-                  left: 8,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: 'var(--text-muted)',
-                  pointerEvents: 'none',
-                }}
+                className="absolute left-2 top-1/2 -translate-y-1/2 text-app-ink-500 pointer-events-none"
               />
               <input
                 type="text"
                 placeholder="Buscar ou criar tag…"
-                style={{
-                  width: '100%',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-primary)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '6px 8px 6px 26px',
-                  fontSize: 12,
-                  color: 'var(--text-primary)',
-                  outline: 'none',
-                  transition: 'border-color 150ms',
-                }}
-                onFocus={e => (e.currentTarget.style.borderColor = 'var(--accent-indigo)')}
-                onBlur={e => (e.currentTarget.style.borderColor = 'var(--border-primary)')}
+                className="w-full bg-app-tertiary border border-app-line rounded-lg pl-7 pr-2 py-1.5 text-xs text-app-ink-text outline-none focus:border-app-accent transition-colors"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 autoFocus
@@ -170,7 +125,7 @@ export default function TagPicker({ emailId, emailTags }: TagPickerProps) {
             </div>
 
             {/* Tag list */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 180, overflowY: 'auto' }}>
+            <div className="flex flex-col gap-0.5 max-h-[180px] overflow-y-auto">
               {filteredTags.length > 0 ? filteredTags.map(tag => {
                 const isAssigned = assignedTagIds.has(tag.id);
                 return (
@@ -178,29 +133,16 @@ export default function TagPicker({ emailId, emailTags }: TagPickerProps) {
                     key={tag.id}
                     onClick={() => isAssigned ? handleRemove(tag.id) : handleAssign(tag)}
                     disabled={loading}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '5px 6px',
-                      borderRadius: 'var(--radius-sm)',
-                      cursor: 'pointer',
-                      background: 'transparent',
-                      border: 'none',
-                      transition: 'background 120ms',
-                      width: '100%',
-                    }}
-                    onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
-                    onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                    className="flex items-center justify-between p-1.5 rounded-lg cursor-pointer bg-transparent border-none hover:bg-app-hover transition-colors w-full"
                   >
                     <TagBadge tag={tag} />
                     {isAssigned && (
-                      <Check size={12} style={{ color: 'var(--accent-indigo)', flexShrink: 0 }} />
+                      <CheckCircle size={14} className="text-app-accent flex-shrink-0" weight="fill" />
                     )}
                   </button>
                 );
               }) : (
-                <p style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', padding: '8px 0' }}>
+                <p className="text-[11px] text-app-ink-500 text-center py-2">
                   {search.trim() ? 'Nenhuma tag encontrada' : 'Sem tags criadas'}
                 </p>
               )}
@@ -208,40 +150,21 @@ export default function TagPicker({ emailId, emailTags }: TagPickerProps) {
 
             {/* Create new tag */}
             {search.trim() !== '' && !exactMatch && (
-              <div
-                style={{
-                  paddingTop: 10,
-                  borderTop: '1px solid var(--border-primary)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
-                  Criar: <span style={{ fontStyle: 'italic' }}>"{search}"</span>
+              <div className="pt-3 border-t border-app-line flex flex-col gap-2">
+                <span className="text-[11px] text-app-ink-400 font-medium">
+                  Criar: <span className="italic">"{search}"</span>
                 </span>
 
                 {/* Color palette */}
-                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                <div className="flex gap-1.5 flex-wrap">
                   {COLORS.map(c => (
                     <button
                       key={c}
                       onClick={() => setSelectedColor(c)}
-                      style={{
-                        width: 20,
-                        height: 20,
-                        borderRadius: '50%',
-                        backgroundColor: c,
-                        border: selectedColor === c
-                          ? `2px solid var(--text-primary)`
-                          : '2px solid transparent',
-                        cursor: 'pointer',
-                        transform: selectedColor === c ? 'scale(1.2)' : 'scale(1)',
-                        transition: 'transform 120ms, border 120ms',
-                        boxShadow: selectedColor === c ? `0 0 0 1px ${c}40` : 'none',
-                        outline: 'none',
-                        flexShrink: 0,
-                      }}
+                      className={`w-5 h-5 rounded-full cursor-pointer transition-all outline-none flex-shrink-0 ${
+                        selectedColor === c ? 'scale-125 ring-2 ring-white/20' : ''
+                      }`}
+                      style={{ backgroundColor: c }}
                       title={c}
                     />
                   ))}
@@ -250,28 +173,9 @@ export default function TagPicker({ emailId, emailTags }: TagPickerProps) {
                 <button
                   onClick={handleCreateAndAssign}
                   disabled={loading}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                    width: '100%',
-                    padding: '7px 0',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: '#fff',
-                    background: 'var(--gradient-brand)',
-                    border: 'none',
-                    cursor: loading ? 'not-allowed' : 'pointer',
-                    opacity: loading ? 0.6 : 1,
-                    transition: 'opacity 150ms, filter 150ms',
-                    boxShadow: '0 2px 8px rgba(99,102,241,0.3)',
-                  }}
-                  onMouseEnter={e => { if (!loading) e.currentTarget.style.filter = 'brightness(1.1)'; }}
-                  onMouseLeave={e => { e.currentTarget.style.filter = 'none'; }}
+                  className="flex items-center justify-center gap-1.5 w-full py-1.5 rounded-lg text-xs font-bold text-app-bg bg-app-accent hover:opacity-90 transition-all disabled:opacity-50 shadow-glow"
                 >
-                  <PlusCircle size={13} />
+                  <PlusCircle size={14} weight="fill" />
                   Criar e Atribuir
                 </button>
               </div>

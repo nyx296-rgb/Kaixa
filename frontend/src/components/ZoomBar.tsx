@@ -2,7 +2,7 @@
 // Reusable zoom toolbar component
 
 import React from 'react';
-import { ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { MagnifyingGlassPlus, MagnifyingGlassMinus, ArrowsOut } from '@phosphor-icons/react';
 
 interface ZoomBarProps {
   zoom: number;
@@ -26,34 +26,19 @@ const ZoomBar: React.FC<ZoomBarProps> = ({
 }) => {
   return (
     <div
-      className={`flex items-center gap-0.5 ${className}`}
-      style={{
-        background: 'var(--bg-tertiary)',
-        border: '1px solid var(--border-primary)',
-        borderRadius: 'var(--radius-sm)',
-        padding: '1px 2px',
-      }}
+      className={`flex items-center gap-0.5 bg-app-card border border-app-line rounded-lg p-0.5 ${className}`}
     >
       <button
         onClick={onZoomOut}
         disabled={zoom <= 0.5}
-        className="p-1 rounded transition-all duration-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-        style={{ color: 'var(--text-muted)' }}
-        onMouseEnter={e => (e.currentTarget.style.color = 'var(--text-primary)')}
-        onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}
+        className="p-1 rounded transition-all duration-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer text-app-ink-500 hover:text-app-ink-text"
         title="Diminuir zoom"
       >
-        <ZoomOut size={compact ? 12 : 14} />
+        <MagnifyingGlassMinus size={compact ? 12 : 14} />
       </button>
 
       <span
-        className="font-mono select-none cursor-pointer transition-colors duration-100"
-        style={{
-          fontSize: 10,
-          minWidth: 34,
-          textAlign: 'center',
-          color: 'var(--text-secondary)',
-        }}
+        className="font-mono select-none cursor-pointer transition-colors duration-100 text-[10px] min-w-[34px] text-center text-app-ink-400"
         onClick={onReset}
         title="Resetar zoom"
       >
@@ -63,24 +48,18 @@ const ZoomBar: React.FC<ZoomBarProps> = ({
       <button
         onClick={onZoomIn}
         disabled={zoom >= 2.0}
-        className="p-1 rounded transition-all duration-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-        style={{ color: 'var(--text-muted)' }}
-        onMouseEnter={e => (e.currentTarget.style.color = 'var(--text-primary)')}
-        onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}
+        className="p-1 rounded transition-all duration-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer text-app-ink-500 hover:text-app-ink-text"
         title="Aumentar zoom"
       >
-        <ZoomIn size={compact ? 12 : 14} />
+        <MagnifyingGlassPlus size={compact ? 12 : 14} />
       </button>
 
       <button
         onClick={onReset}
-        className="p-1 rounded transition-all duration-100 cursor-pointer"
-        style={{ color: 'var(--text-muted)' }}
-        onMouseEnter={e => (e.currentTarget.style.color = 'var(--text-primary)')}
-        onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}
+        className="p-1 rounded transition-all duration-100 cursor-pointer text-app-ink-500 hover:text-app-ink-text"
         title="Resetar zoom"
       >
-        <RotateCcw size={compact ? 11 : 13} />
+        <ArrowsOut size={compact ? 11 : 13} />
       </button>
     </div>
   );

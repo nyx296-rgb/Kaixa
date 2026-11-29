@@ -78,6 +78,50 @@ async def enqueue_parse(file_path: str, mailbox_id: str, file_format: str) -> st
     return job_id
 
 
+async def enqueue_parse_continuation(
+    file_path: str,
+    mailbox_id: str,
+    job_id: str,
+    file_format: str,
+    next_offset: int = 0,
+    start_folder: int = 0,
+    start_msg: int = 0,
+):
+    """Schedules the next chunk of a large parse, reusing the same job record.
+
+    The ARQ deduplication key includes the checkpoint, so each chunk is queued once.
+    """
+    kwargs = dict(
+        file_path=file_path,
+        mailbox_id=mailbox_id,
+        job_id=job_id,
+        file_format=file_format,
+        start_offset=next_offset,
+        start_folder=start_folder,
+        start_msg=start_msg,
+    )
+
+    redis_pool = None
+    try:
+        redis_pool = await create_pool(_parse_redis_url(REDIS_URL))
+        await redis_pool.enqueue_job(
+            "parse_mailbox_job",
+            _job_id=f"{job_id}:{next_offset}:{start_folder}:{start_msg}",
+            **kwargs,
+        )
+    except Exception:
+        # Without Redis, continue in this process (mirrors enqueue_parse fallback)
+        import asyncio
+        from workers.parse_worker import parse_mailbox_job
+        asyncio.create_task(parse_mailbox_job({}, **kwargs))
+    finally:
+        if redis_pool:
+            try:
+                await redis_pool.close()
+            except Exception:
+                pass
+
+
 async def cancel_job(job_id: str):
     """Marks job as cancelled in the database. Worker checks this to abort."""
     await queries.update_job(job_id, status="cancelled", progress=0)

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { ShieldCheck } from '@phosphor-icons/react';
 
 export default function LGPDBanner() {
   const [accepted, setAccepted] = useState(true);
@@ -18,43 +19,19 @@ export default function LGPDBanner() {
   if (accepted) return null;
 
   return (
-    <div style={{
-      position: 'fixed',
-      bottom: 24,
-      left: 24,
-      right: 24,
-      maxWidth: 600,
-      margin: '0 auto',
-      backgroundColor: 'var(--bg-elevated)',
-      color: 'var(--text-primary)',
-      padding: '20px 24px',
-      borderRadius: 12,
-      display: 'flex',
-      flexDirection: 'column',
-      gap: 16,
-      zIndex: 99999,
-      boxShadow: '0 10px 40px rgba(0,0,0,0.2)',
-      border: '1px solid var(--border-primary)',
-      animation: 'slideUp 0.3s ease-out'
-    }}>
-      <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
-        <strong>Privacidade e Cookies (LGPD):</strong> Utilizamos cookies e tecnologias semelhantes para fornecer recursos essenciais e melhorar sua experiência no Kaixa. 
-        Ao continuar utilizando a plataforma, você concorda com nosso uso de cookies e o processamento de seus dados de acordo com a Lei Geral de Proteção de Dados.
-      </p>
-      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <button 
+    <div className="fixed bottom-6 left-6 right-6 max-w-[600px] mx-auto z-[99999] bg-app-elevated border border-app-line rounded-xl shadow-lg p-5 flex flex-col gap-4 animate-slideInUp">
+      <div className="flex items-start gap-3">
+        <ShieldCheck size={18} className="text-app-accent flex-shrink-0 mt-0.5" weight="fill" />
+        <p className="text-sm leading-relaxed text-app-ink-text">
+          <strong className="font-bold">Privacidade e Cookies (LGPD):</strong>{' '}
+          Utilizamos cookies e tecnologias semelhantes para fornecer recursos essenciais e melhorar sua experiência no Kaixa.
+          Ao continuar, você concorda com nosso uso de cookies conforme a LGPD.
+        </p>
+      </div>
+      <div className="flex justify-end">
+        <button
           onClick={handleAccept}
-          className="btn-primary"
-          style={{ 
-            padding: '8px 24px', 
-            fontSize: 13, 
-            fontWeight: 600,
-            background: 'var(--accent-blue)',
-            color: '#fff',
-            border: 'none',
-            borderRadius: 6,
-            cursor: 'pointer'
-          }}
+          className="btn btn-primary px-6"
         >
           Aceitar e Continuar
         </button>

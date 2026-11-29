@@ -3,29 +3,23 @@ import React, { useEffect, useState, useRef } from 'react';
 import DOMPurify from 'dompurify';
 import { Attachment } from '../../hooks/useAttachmentViewer';
 import api, { getAttachmentPreviewUrl, getAttachmentUrl } from '../../lib/api';
-import { Loader2 } from 'lucide-react';
-import { useZoom } from '../../hooks/useZoom';
-import ZoomBar from '../ZoomBar';
+import { Spinner } from '@phosphor-icons/react';
+import { UseZoomReturn } from '../../hooks/useZoom';
 import logger from '../../lib/logger';
 
 interface Props {
   attachment: Attachment;
+  zoomControls: UseZoomReturn;
 }
 
-const SpreadsheetViewer: React.FC<Props> = ({ attachment }) => {
+const SpreadsheetViewer: React.FC<Props> = ({ attachment, zoomControls }) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [csvRows, setCsvRows] = useState<string[][]>([]);
   const [xlsxHtml, setXlsxHtml] = useState<string>('');
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const { zoom, zoomIn, zoomOut, resetZoom, zoomPercent } = useZoom({
-    min: 0.5,
-    max: 3.0,
-    step: 0.1,
-    initial: 1.0,
-    scrollTarget: containerRef,
-  });
+  const { zoom, bindWheel } = zoomControls;
 
   useEffect(() => {
     let cancelled = false;
@@ -81,8 +75,8 @@ const SpreadsheetViewer: React.FC<Props> = ({ attachment }) => {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-slate-400 p-4">
-        <Loader2 className="animate-spin" size={20} />
+      <div className="flex items-center gap-2 text-app-ink-400 p-4">
+        <Spinner size={20} />
         Carregando planilha…
       </div>
     );
@@ -91,8 +85,8 @@ const SpreadsheetViewer: React.FC<Props> = ({ attachment }) => {
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-4 text-center">
-        <p className="text-sm text-red-400">{error}</p>
-        <a href={getAttachmentUrl(attachment.id)} download className="text-[12px] text-blue-400 hover:text-blue-300 underline">
+        <p className="text-sm text-app-coral">{error}</p>
+        <a href={getAttachmentUrl(attachment.id)} download className="text-[12px] text-app-accent hover:text-app-accent/80 underline">
           Download {attachment.filename}
         </a>
       </div>
@@ -100,29 +94,13 @@ const SpreadsheetViewer: React.FC<Props> = ({ attachment }) => {
   }
 
   // Common Header with ZoomBar
-  const header = (
-    <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[var(--border-primary)] bg-[var(--bg-secondary)]/50">
-      <div className="flex items-center gap-2 text-[11px] text-slate-500">
-        <span className="font-medium text-slate-300">{attachment.filename}</span>
-        {attachment.mime_type === 'text/csv' && <span>{csvRows.length} linhas</span>}
-      </div>
-      <ZoomBar
-        zoom={zoom}
-        zoomPercent={zoomPercent}
-        onZoomIn={zoomIn}
-        onZoomOut={zoomOut}
-        onReset={resetZoom}
-        compact
-      />
-    </div>
-  );
+  // Removed local header with ZoomBar since it's global now
 
   // XLSX rendered via backend HTML
   if (xlsxHtml) {
     return (
-      <div className="flex flex-col h-full max-h-[80vh]" ref={containerRef}>
-        {header}
-        <div className="flex-1 overflow-auto p-4 bg-[var(--bg-primary)]">
+      <div className="flex flex-col h-full max-h-[80vh] bg-app-bg overflow-hidden focus-visible:ring-2 focus-visible:ring-app-accent/50 active:scale-95" ref={containerRef} {...bindWheel}>
+        <div className="flex-1 overflow-auto p-4">
           <div
             className="spreadsheet-content origin-top-left"
             style={{ transform: `scale(${zoom})`, width: `${100 / zoom}%` }}
@@ -131,7 +109,6 @@ const SpreadsheetViewer: React.FC<Props> = ({ attachment }) => {
         </div>
         <style>{`
           .spreadsheet-content { color: var(--text-primary); transition: transform 0.15s ease; }
-          .spreadsheet-content .xlsx-content { }
           .spreadsheet-content .sheet { margin-bottom: 24px; }
           .spreadsheet-content .sheet-title {
             font-size: 14px; font-weight: 600; color: var(--text-primary);
@@ -139,18 +116,16 @@ const SpreadsheetViewer: React.FC<Props> = ({ attachment }) => {
             border-bottom: 1px solid var(--border-primary);
           }
           .spreadsheet-content .table-wrapper { overflow-x: auto; }
-          .spreadsheet-content table {
-            width: 100%; border-collapse: collapse; font-size: 12px;
-          }
+          .spreadsheet-content table { width: 100%; border-collapse: collapse; font-size: 12px; }
           .spreadsheet-content th {
-            background: var(--bg-tertiary); color: var(--text-primary);
+            background: var(--bg-secondary); color: var(--text-primary);
             padding: 6px 10px; text-align: left; white-space: nowrap;
             border: 1px solid var(--border-primary); font-weight: 600;
-            position: sticky; top: 0; z-index: 1;
+            position: sticky; top: 0; z-index: 10;
           }
           .spreadsheet-content td {
             padding: 4px 10px; white-space: nowrap;
-            border: 1px solid var(--border-subtle);
+            border: 1px solid var(--border-primary);
           }
           .spreadsheet-content tr:nth-child(even) td { background: var(--bg-hover); }
           .spreadsheet-content tr:hover td { background: var(--bg-secondary); }
@@ -161,16 +136,15 @@ const SpreadsheetViewer: React.FC<Props> = ({ attachment }) => {
 
   // CSV fallback: client-side table
   return (
-    <div className="flex flex-col h-full max-h-[80vh]" ref={containerRef}>
-      {header}
-      <div className="flex-1 overflow-auto p-4 bg-[var(--bg-primary)]">
+    <div className="flex flex-col h-full max-h-[80vh] bg-app-bg overflow-hidden" ref={containerRef} {...bindWheel}>
+      <div className="flex-1 overflow-auto p-4">
         <div className="origin-top-left" style={{ transform: `scale(${zoom})`, width: `${100 / zoom}%`, transition: 'transform 0.15s ease' }}>
           <table className="w-full border-collapse text-[12px]">
             <thead>
               {csvRows.length > 0 && (
                 <tr>
                   {csvRows[0].map((cell, j) => (
-                    <th key={j} className="bg-[var(--bg-tertiary)] text-[var(--text-primary)] px-2 py-1.5 text-left border border-[var(--border-primary)] font-semibold sticky top-0">
+                    <th key={j} className="bg-app-card text-app-ink-text px-2 py-1.5 text-left border border-app-line font-semibold sticky top-0 z-10 shadow-sm">
                       {cell}
                     </th>
                   ))}
@@ -179,9 +153,9 @@ const SpreadsheetViewer: React.FC<Props> = ({ attachment }) => {
             </thead>
             <tbody>
               {csvRows.slice(1).map((row, i) => (
-                <tr key={i} className={i % 2 === 0 ? 'bg-[var(--bg-primary)]' : 'bg-[var(--bg-hover)]'}>
+                <tr key={i} className={i % 2 === 0 ? 'bg-app-bg' : 'bg-app-hover hover:bg-app-panel'}>
                   {row.map((cell, j) => (
-                    <td key={j} className="px-2 py-1 border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                    <td key={j} className="px-2 py-1 border border-app-line text-app-ink-400">
                       {cell}
                     </td>
                   ))}
