@@ -599,7 +599,7 @@ export async function reportBug(description: string, steps?: string): Promise<vo
   await api.post('/report-bug', { description, steps });
 }
 
-export async function listGroups(): Promise<api.GroupSchema[]> {
+export async function listGroups(): Promise<GroupSchema[]> {
   const res = await api.get('/admin/groups');
   return res.data;
 }
