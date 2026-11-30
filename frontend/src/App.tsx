@@ -19,7 +19,7 @@ import Header from './components/Layout/Header';
 import StatusBar from './components/Layout/StatusBar';
 
 export default function App() {
-  const { user, isLoading, loadFromStorage, isSuperadmin } = useAuthStore();
+  const { user, isLoading, loadFromStorage, isAdmin } = useAuthStore();
   const [modals, setModals] = useState({ admin: false, shortcuts: false, bugReport: false });
   const mainView = useEmailStore((s) => s.mainView);
   const setMainView = useEmailStore((s) => s.setMainView);
@@ -108,7 +108,7 @@ export default function App() {
 
   return (
     <>
-      {!isSuperadmin() && <BetaBanner onReportBug={() => setModals({...modals, bugReport: true})} />}
+      {!isAdmin() && <BetaBanner onReportBug={() => setModals({...modals, bugReport: true})} />}
       <LGPDBanner />
 
       <div className="flex flex-col h-screen overflow-hidden">

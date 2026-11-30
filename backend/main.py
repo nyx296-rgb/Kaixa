@@ -40,7 +40,7 @@ from models import (
     RegisterRequest, LoginRequest, TokenResponse, UserSchema,
     NotificationSchema, CreateNotificationRequest,
     SuperadminLoginRequest, CreateBetaUserRequest, UpdateUserRequest,
-    CreateGroupRequest,
+    CreateGroupRequest, AssignGroupRequest,
 )
 from services.format_detector import detect_format
 from services import job_manager
@@ -220,9 +220,12 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         raise HTTPException(status_code=403, detail="Conta expirada. Contate o administrador.")
     return user
 
-async def get_current_superadmin(user=Depends(get_current_user)):
-    if user.get("role") != "superadmin":
-        raise HTTPException(status_code=403, detail="Acesso restrito a superadmin")
+ADMIN_ROLES = ("superadmin", "admin")
+
+async def get_current_admin(user=Depends(get_current_user)):
+    """Allows the superadmin and beta users promoted to admin in the panel."""
+    if user.get("role") not in ADMIN_ROLES:
+        raise HTTPException(status_code=403, detail="Acesso restrito a administradores")
     return user
 
 
@@ -299,17 +302,27 @@ async def superadmin_login(request: Request, req: SuperadminLoginRequest):
         created_at=sa["created_at"], expires_at=sa.get("expires_at")
     ))
 
+async def _validate_group_id(group_id: Optional[str]) -> None:
+    """Rejects group ids that are not registered, so FKs never fail with a 500."""
+    if group_id is None:
+        return
+    groups = await queries.get_groups()
+    if group_id not in {g["id"] for g in groups}:
+        raise HTTPException(400, "Grupo não encontrado")
+
+
 @app.get("/admin/users")
-async def list_users(user=Depends(get_current_superadmin)):
+async def list_users(user=Depends(get_current_admin)):
     users = await queries.list_all_users()
     # Hide superadmin from list
     return [u for u in users if u["role"] != "superadmin"]
 
 @app.post("/admin/users", response_model=UserSchema)
-async def create_beta_user(req: CreateBetaUserRequest, user=Depends(get_current_superadmin)):
+async def create_beta_user(req: CreateBetaUserRequest, user=Depends(get_current_admin)):
     existing = await queries.get_user_by_username(req.username)
     if existing:
         raise HTTPException(400, "Nome de usuário já existe")
+    await _validate_group_id(req.group_id)
     user_id = str(uuid.uuid4())
     password_hash = bcrypt.hashpw(req.password.encode(), bcrypt.gensalt()).decode()
     new_user = await queries.create_user(user_id, req.username, password_hash, role="beta", expires_at=req.expires_at, group_id=req.group_id)
@@ -318,23 +331,38 @@ async def create_beta_user(req: CreateBetaUserRequest, user=Depends(get_current_
     return UserSchema(**new_user)
 
 @app.put("/admin/users/{user_id}", response_model=UserSchema)
-async def update_beta_user(user_id: str, req: UpdateUserRequest, user=Depends(get_current_superadmin)):
+async def update_beta_user(user_id: str, req: UpdateUserRequest, user=Depends(get_current_admin)):
     target = await queries.get_user_by_id(user_id)
     if not target:
         raise HTTPException(404, "Usuário não encontrado")
     if target["role"] == "superadmin":
         raise HTTPException(400, "Não é possível alterar o superadmin")
-    await queries.update_user(user_id, expires_at=req.expires_at, role=req.role, group_id=req.group_id)
+
+    changes = req.model_dump(exclude_unset=True)
+
+    # Only the superadmin decides who gets panel access.
+    if "role" in changes:
+        if user["role"] != "superadmin":
+            raise HTTPException(403, "Somente o superadmin pode conceder ou revogar acesso administrativo")
+        if changes["role"] not in ("beta", "admin"):
+            raise HTTPException(400, "Papel inválido")
+
+    if "group_id" in changes:
+        await _validate_group_id(changes["group_id"])
+
+    await queries.update_user(user_id, **changes)
     updated = await queries.get_user_by_id(user_id)
     return UserSchema(**updated)
 
 @app.delete("/admin/users/{user_id}")
-async def delete_beta_user(user_id: str, user=Depends(get_current_superadmin)):
+async def delete_beta_user(user_id: str, user=Depends(get_current_admin)):
     target = await queries.get_user_by_id(user_id)
     if not target:
         raise HTTPException(404, "Usuário não encontrado")
     if target["role"] == "superadmin":
         raise HTTPException(400, "Não é possível excluir o superadmin")
+    if target["role"] == "admin" and user["role"] != "superadmin":
+        raise HTTPException(403, "Somente o superadmin pode excluir outro administrador")
     await queries.delete_user(user_id)
     return {"status": "deleted"}
 
@@ -343,29 +371,36 @@ async def delete_beta_user(user_id: str, user=Depends(get_current_superadmin)):
 # Group Endpoints (multi-tenancy preparation)
 # ─────────────────────────────────────────────────
 @app.get("/admin/groups")
-async def list_groups(user=Depends(get_current_superadmin)):
-    groups = await queries.get_groups()
-    return groups
+async def list_groups(user=Depends(get_current_admin)):
+    return await queries.get_groups()
 
 @app.post("/admin/groups", response_model=Dict[str, Any])
-async def create_group_endpoint(req: CreateGroupRequest, user=Depends(get_current_superadmin)):
-    group = await queries.create_group(req.id, req.name, req.description)
+async def create_group_endpoint(req: CreateGroupRequest, user=Depends(get_current_admin)):
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(400, "Nome do grupo é obrigatório")
+    group = await queries.create_group(req.id or str(uuid.uuid4()), name, req.description)
     if not group:
-        raise HTTPException(400, "Grupo já existe")
+        raise HTTPException(400, "Já existe um grupo com esse nome")
     return group
 
-@app.post("/admin/users/{user_id}/group")
-async def assign_user_group(user_id: str, group_id: str, user=Depends(get_current_superadmin)):
-    await queries.assign_user_to_group(user_id, group_id if group_id != "null" else None)
-    return {"status": "assigned"}
+@app.delete("/admin/groups/{group_id}")
+async def delete_group_endpoint(group_id: str, user=Depends(get_current_admin)):
+    if not await queries.delete_group(group_id):
+        raise HTTPException(404, "Grupo não encontrado")
+    return {"status": "deleted"}
 
-@app.get("/admin/groups")
-async def list_groups(user=Depends(get_current_superadmin)):
-    groups = await queries.get_groups()
-    return groups
+@app.post("/admin/users/{user_id}/group")
+async def assign_user_group(user_id: str, req: AssignGroupRequest, user=Depends(get_current_admin)):
+    target = await queries.get_user_by_id(user_id)
+    if not target:
+        raise HTTPException(404, "Usuário não encontrado")
+    await _validate_group_id(req.group_id)
+    await queries.assign_user_to_group(user_id, req.group_id)
+    return {"status": "assigned", "group_id": req.group_id}
 
 @app.get("/admin/users/{user_id}/group")
-async def get_user_group_endpoint(user_id: str, user=Depends(get_current_superadmin)):
+async def get_user_group_endpoint(user_id: str, user=Depends(get_current_admin)):
     group_id = await queries.get_user_group(user_id)
     return {"group_id": group_id}
 

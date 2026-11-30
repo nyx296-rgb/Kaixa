@@ -13,7 +13,7 @@ interface HeaderProps {
 }
 
 export default function Header({ onShowAdmin, onShowShortcuts }: HeaderProps) {
-  const { user } = useAuthStore();
+  const { user, isAdmin } = useAuthStore();
   const searchQuery = useEmailStore((s) => s.searchQuery);
   const setSearchQuery = useEmailStore((s) => s.setSearchQuery);
   const setMainView = useEmailStore((s) => s.setMainView);
@@ -110,15 +110,17 @@ export default function Header({ onShowAdmin, onShowShortcuts }: HeaderProps) {
           </span>
         </div>
 
-        <button
-          onClick={onShowAdmin}
-          className="btn btn-ghost"
-          title="Painel Admin"
-          aria-label="Painel Admin"
-        >
-          <Shield size={14} />
-          <span className="hidden lg:inline">Admin</span>
-        </button>
+        {isAdmin() && (
+          <button
+            onClick={onShowAdmin}
+            className="btn btn-ghost"
+            title="Painel Admin"
+            aria-label="Painel Admin"
+          >
+            <Shield size={14} />
+            <span className="hidden lg:inline">Admin</span>
+          </button>
+        )}
 
         <button
           onClick={() => useEmailStore.getState().toggleTheme()}

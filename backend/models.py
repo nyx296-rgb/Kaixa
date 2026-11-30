@@ -170,9 +170,12 @@ class UpdateUserRequest(BaseModel):
 
 
 class CreateGroupRequest(BaseModel):
-    id: str  # UUID or custom identifier
-    name: str  # Group name (unique)
+    id: Optional[str] = None  # generated when omitted
+    name: str = Field(min_length=1, max_length=60)  # Group name (unique)
     description: Optional[str] = None
+
+class AssignGroupRequest(BaseModel):
+    group_id: Optional[str] = None  # null removes the user from its group
 
 # ── Notifications ──
 

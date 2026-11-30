@@ -7,6 +7,7 @@ interface AuthUser {
   role: string;
   created_at: number;
   expires_at?: number | null;
+  group_id?: string | null;
 }
 
 interface AuthStore {
@@ -20,6 +21,7 @@ interface AuthStore {
   logout: () => void;
   loadFromStorage: () => Promise<void>;
   isSuperadmin: () => boolean;
+  isAdmin: () => boolean;
 }
 
 export const useAuthStore = create<AuthStore>((set, get) => ({
@@ -65,6 +67,11 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   isSuperadmin: () => {
     const { user } = get();
     return user?.role === 'superadmin';
+  },
+
+  isAdmin: () => {
+    const { user } = get();
+    return user?.role === 'superadmin' || user?.role === 'admin';
   },
 
   superadminLogin: async (password) => {

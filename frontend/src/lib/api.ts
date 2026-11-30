@@ -499,6 +499,7 @@ export interface AuthUser {
   role: string;
   created_at: number;
   expires_at?: number | null;
+  group_id?: string | null;
 }
 
 export interface LoginResponse {
@@ -542,12 +543,12 @@ export async function listUsers(): Promise<BetaUser[]> {
   return res.data;
 }
 
-export async function createBetaUser(username: string, password: string, expires_at: number | null): Promise<BetaUser> {
-  const res = await api.post('/admin/users', { username, password, expires_at });
+export async function createBetaUser(username: string, password: string, expires_at: number | null, group_id?: string | null): Promise<BetaUser> {
+  const res = await api.post('/admin/users', { username, password, expires_at, group_id: group_id ?? null });
   return res.data;
 }
 
-export async function updateUser(userId: string, data: { expires_at?: number | null; role?: string }): Promise<BetaUser> {
+export async function updateUser(userId: string, data: { expires_at?: number | null; role?: string; group_id?: string | null }): Promise<BetaUser> {
   const res = await api.put(`/admin/users/${userId}`, data);
   return res.data;
 }
@@ -604,10 +605,21 @@ export async function listGroups(): Promise<GroupSchema[]> {
   return res.data;
 }
 
+export async function createGroup(name: string, description?: string): Promise<GroupSchema> {
+  const res = await api.post('/admin/groups', { name, description: description || null });
+  return res.data;
+}
+
+export async function deleteGroup(groupId: string): Promise<void> {
+  await api.delete(`/admin/groups/${groupId}`);
+}
+
 export interface GroupSchema {
-  id: string
-  name: string
-  description: string | null
+  id: string;
+  name: string;
+  description: string | null;
+  created_at?: number;
+  member_count?: number;
 }
 
 export default api;

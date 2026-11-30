@@ -109,6 +109,13 @@ async def initialize_db():
         except Exception:
             pass  # Column already exists
 
+        # Migrate: add group_id column to users if not exists
+        try:
+            await conn.execute("ALTER TABLE users ADD COLUMN group_id TEXT")
+            await conn.commit()
+        except Exception:
+            pass  # Column already exists
+
         # Migrate: add is_archived column to emails if not exists
         try:
             await conn.execute("ALTER TABLE emails ADD COLUMN is_archived INTEGER DEFAULT 0")
@@ -863,17 +870,20 @@ async def list_all_users() -> List[Dict[str, Any]]:
             rows = await cursor.fetchall()
             return [dict(row) for row in rows]
 
-async def update_user(user_id: str, expires_at: Optional[int] = None, role: Optional[str] = None, group_id: Optional[str] = None) -> bool:
+_UNSET = object()
+
+async def update_user(user_id: str, expires_at=_UNSET, role=_UNSET, group_id=_UNSET) -> bool:
+    """Update user fields. Omitted arguments are left untouched; passing None clears nullable fields."""
     async with aiosqlite.connect(DB_PATH) as conn:
         fields = []
         params = []
-        if expires_at is not None:
+        if expires_at is not _UNSET:
             fields.append("expires_at = ?")
             params.append(expires_at)
-        if role is not None:
+        if role is not _UNSET:
             fields.append("role = ?")
             params.append(role)
-        if group_id is not None:
+        if group_id is not _UNSET:
             fields.append("group_id = ?")
             params.append(group_id)
         if not fields:
@@ -965,9 +975,21 @@ async def create_group(id: str, name: str, description: Optional[str] = None) ->
 async def get_groups() -> List[Dict[str, Any]]:
     async with aiosqlite.connect(DB_PATH) as conn:
         conn.row_factory = aiosqlite.Row
-        async with conn.execute("SELECT id, name, description, created_at FROM groups ORDER BY name ASC") as cursor:
+        async with conn.execute(
+            """SELECT g.id, g.name, g.description, g.created_at,
+                      (SELECT COUNT(*) FROM users u WHERE u.group_id = g.id) AS member_count
+               FROM groups g ORDER BY g.name ASC"""
+        ) as cursor:
             rows = await cursor.fetchall()
             return [dict(row) for row in rows]
+
+async def delete_group(group_id: str) -> bool:
+    """Delete a group and unassign its members. Returns True if a group was removed."""
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("UPDATE users SET group_id = NULL WHERE group_id = ?", (group_id,))
+        cursor = await conn.execute("DELETE FROM groups WHERE id = ?", (group_id,))
+        await conn.commit()
+        return cursor.rowcount > 0
 
 async def assign_user_to_group(user_id: str, group_id: Optional[str]) -> bool:
     """Assign a user to a group (null = shared/legacy). Returns True on success."""
